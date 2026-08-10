@@ -194,6 +194,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 					}
 					router.push('/')
 				}}
+			onViewTransactions={() => {
+					const params = new URLSearchParams()
+					if (selectedBranchId) params.set('branch', String(selectedBranchId))
+					if (selectedDepartmentId) params.set('department', String(selectedDepartmentId))
+					router.push(`/transactions${params.toString() ? `?${params.toString()}` : ''}`)
+				}}
 			/>
 
 			<SidebarInset>

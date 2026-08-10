@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LogOut, X, LayoutDashboard } from "lucide-react";
+import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LogOut, X, LayoutDashboard, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -88,6 +88,7 @@ interface DashboardSidebarProps extends React.ComponentProps<typeof Sidebar> {
   onViewAttendance?: () => void;
   onViewStaff?: () => void;
   onViewDashboard?: () => void;
+  onViewTransactions?: () => void;
 }
 
 export function DashboardSidebar({
@@ -113,6 +114,7 @@ export function DashboardSidebar({
   onViewAttendance,
   onViewStaff,
   onViewDashboard,
+  onViewTransactions,
   className,
   ...props
 }: DashboardSidebarProps) {
@@ -455,6 +457,26 @@ export function DashboardSidebar({
                   >
                     <Users className="size-4 shrink-0" />
                     {!collapsed && <span>Staff Directory</span>}
+                  </button>
+                </SidebarMenuItem>
+
+                {/* Transactions Item */}
+                <SidebarMenuItem>
+                  <button
+                    onClick={() => {
+                      onViewTransactions?.();
+                      closeMobileNav();
+                      if (collapsed) toggleSidebar();
+                    }}
+                    className={cn(
+                      "w-full flex items-center gap-3 px-3 py-1 rounded-md text-sm font-medium transition-colors",
+                      "hover:bg-sidebar-accent text-sidebar-foreground",
+                      collapsed && "justify-center px-2"
+                    )}
+                    title={collapsed ? "Transactions" : undefined}
+                  >
+                    <Wallet className="size-4 shrink-0" />
+                    {!collapsed && <span>Transactions</span>}
                   </button>
                 </SidebarMenuItem>
               </SidebarMenu>

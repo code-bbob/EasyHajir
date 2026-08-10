@@ -24,6 +24,7 @@ urlpatterns = [
     path('attendance/', include('attendance.urls')),
     path('userauth/api/', include('userauth.urls')),
     path('enterprise/', include('enterprise.urls')),
+    path('transaction/', include('transaction.urls')),
 
     # Legacy device endpoints exposed at the project root for iClock hardware.
     path('', include('device.iclock_urls')),

@@ -11,6 +11,7 @@ from device.models import BiometricDevice, EmployeeBiometricMapping
 
 from .models import AttendanceEvent, DailyAttendance
 from .ssm import publish_event
+from transaction.services import maybe_reconcile_transaction
 
 
 EVENT_CODE_ALIASES = {
@@ -57,6 +58,11 @@ def parse_device_timestamp(value: object | None) -> datetime:
         return timezone.now()
 
     raw_value = str(value).strip()
+    # ISO 8601 timestamps from the frontend end with 'Z' (UTC). Python < 3.11
+    # only understands explicit offsets, so normalise the trailing 'Z' to
+    # '+00:00' before parsing.
+    if raw_value.endswith(('Z', 'z')):
+        raw_value = raw_value[:-1] + '+00:00'
     formats = (
         '%Y-%m-%d %H:%M:%S',
         '%Y-%m-%d %H:%M:%S.%f',
@@ -326,6 +332,16 @@ def record_device_event(
     if device_serial:
         BiometricDevice.objects.filter(serial_number=str(device_serial).strip()).update(last_seen_at=event_time)
     summary = rebuild_daily_attendance_summary(employee, timezone.localdate(event_time))
+    # Best-effort employee transaction posting once the day is checked out.
+    # A failure here must never break the attendance recording flow.
+    try:
+        maybe_reconcile_transaction(
+            employee,
+            summary.attendance_date,
+            is_checkout=event_type == AttendanceEvent.CHECK_OUT,
+        )
+    except Exception:
+        pass
     # Best-effort publish to SSE clients so frontend can update in real-time.
     try:
         # Include summary fields so clients can update authoritative values

@@ -126,6 +126,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'employee_code', 'name', 'avatar', 'email', 'address', 'phone', 'dob',
             'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'is_active', 'created_at',
+            'due', 'is_hourly', 'hourly_rate',
         ]
         read_only_fields = ['id', 'created_at']
 

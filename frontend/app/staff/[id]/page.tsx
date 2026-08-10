@@ -2,18 +2,21 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { ArrowLeft, Building2, Users, Briefcase, Calendar, Clock, CheckCircle2, XCircle, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, CheckCircle2, XCircle, AlertCircle, Wallet, Plus, Trash2, Loader } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 // import { getDateFormatPreference } from '@/hooks/use-date-format';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
+import { TransactionFormDialog } from '@/components/TransactionFormDialog';
 import { buildCsv, downloadCsv } from '@/lib/report-export';
 import { buildStaffAttendancePdf } from '@/lib/pdf-export';
+import { formatCurrency } from '@/lib/utils';
 
 interface EmployeeDetail {
   id: number;
@@ -40,6 +43,9 @@ interface EmployeeDetail {
   is_active: boolean;
   arrival_time?: string;
   departure_time?: string;
+  is_hourly?: boolean;
+  hourly_rate?: number | null;
+  due?: number | null;
   user?: {
     is_superuser?: boolean;
     is_admin?: boolean;
@@ -66,6 +72,40 @@ interface AttendanceDayReport {
 
 interface MonthlyAttendanceReport {
   rows?: Array<{ employee?: { id: number; name: string; employee_code: string }; days?: AttendanceDayReport[] }>;
+}
+
+interface TransactionRow {
+  id: number;
+  employee: { id: number; name: string; employee_code: string; due?: number | null };
+  amount: number;
+  date: string;
+  date_ad: string;
+  date_bs: string | null;
+  desc?: string | null;
+  branch?: { id: number; name: string } | null;
+  department?: { id: number; name: string } | null;
+  running_balance?: number | null;
+}
+
+interface TransactionStatement {
+  employee?: {
+    id: number;
+    name: string;
+    employee_code: string;
+    due?: number | null;
+    is_hourly?: boolean;
+    hourly_rate?: number | null;
+  } | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  summary?: {
+    opening_balance: number;
+    total_amount: number;
+    closing_balance: number;
+    transaction_count: number;
+  };
+  transactions?: TransactionRow[];
+  count?: number;
 }
 
 function getCurrentMonthBounds() {
@@ -127,9 +167,16 @@ export default function StaffDetailPage() {
   const monthBounds = useMemo(() => getCurrentMonthBounds(), []);
   const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>(() => 'ad');
   const editRequested = searchParams.get('edit') === '1';
+  const [activeTab, setActiveTab] = useState<'attendance' | 'statement'>('attendance');
 
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [attendanceReport, setAttendanceReport] = useState<MonthlyAttendanceReport | null>(null);
+  const [statement, setStatement] = useState<TransactionStatement | null>(null);
+  const [statementLoading, setStatementLoading] = useState(false);
+  const [statementError, setStatementError] = useState<string | null>(null);
+  const [statementRefreshKey, setStatementRefreshKey] = useState(0);
+  const [transactionFormOpen, setTransactionFormOpen] = useState(false);
+  const [transactionDeleteLoading, setTransactionDeleteLoading] = useState<number | null>(null);
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
@@ -148,6 +195,8 @@ export default function StaffDetailPage() {
     arrival_time: '',
     departure_time: '',
     is_active: true,
+    is_hourly: false,
+    hourly_rate: '',
   });
 
   const employeeDays = attendanceReport?.rows?.[0]?.days || [];
@@ -189,6 +238,8 @@ export default function StaffDetailPage() {
       arrival_time: employee.arrival_time?.slice(0, 5) || '',
       departure_time: employee.departure_time?.slice(0, 5) || '',
       is_active: employee.is_active,
+      is_hourly: Boolean(employee.is_hourly),
+      hourly_rate: employee.hourly_rate != null ? String(employee.hourly_rate) : '',
     });
   }, [employee]);
 
@@ -249,6 +300,43 @@ export default function StaffDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staffId]);
 
+  // Load the employee's transaction statement whenever the date filter changes
+  useEffect(() => {
+    if (!staffId) return;
+    let cancelled = false;
+
+    const loadStatement = async () => {
+      setStatementLoading(true);
+      setStatementError(null);
+      try {
+        const response = await apiClient.transactions.list({
+          employeeId: staffId,
+          startDate: reportStartDate,
+          endDate: reportEndDate,
+          dateFormat,
+        });
+        if (!cancelled) {
+          setStatement(response as TransactionStatement);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setStatement(null);
+          setStatementError(err instanceof Error ? err.message : 'Failed to load transaction statement');
+        }
+      } finally {
+        if (!cancelled) {
+          setStatementLoading(false);
+        }
+      }
+    };
+
+    loadStatement();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [staffId, reportStartDate, reportEndDate, dateFormat, statementRefreshKey]);
+
   const handleExportCsv = () => {
     if (!employeeDays.length) return;
 
@@ -285,6 +373,38 @@ export default function StaffDetailPage() {
     );
   };
 
+  const handleExportStatementCsv = () => {
+    const rows = statement?.transactions || [];
+    if (!rows.length) return;
+
+    const csv = buildCsv([
+      ['Date', 'Employee', 'Code', 'Description', 'Amount', 'Running Balance'],
+      ...rows.map((row) => [
+        dateFormat === 'bs' ? (row.date_bs || row.date) : row.date,
+        row.employee.name,
+        row.employee.employee_code,
+        row.desc || '',
+        Number(row.amount || 0).toFixed(2),
+        Number(row.running_balance || 0).toFixed(2),
+      ]),
+    ]);
+
+    downloadCsv(`staff-${staffId}-statement-${reportStartDate}-to-${reportEndDate}.csv`, csv);
+  };
+
+  const handleDeleteStatementTransaction = async (transactionId: number) => {
+    if (!confirm('Delete this transaction? The employee\'s due will be restored accordingly.')) return;
+    setTransactionDeleteLoading(transactionId);
+    try {
+      await apiClient.transactions.delete(transactionId);
+      setStatementRefreshKey((key) => key + 1);
+    } catch (err) {
+      setStatementError(err instanceof Error ? err.message : 'Failed to delete transaction');
+    } finally {
+      setTransactionDeleteLoading(null);
+    }
+  };
+
   const handleSaveEmployee = async () => {
     setSaving(true);
     setSaveError(null);
@@ -298,6 +418,8 @@ export default function StaffDetailPage() {
         arrival_time: editForm.arrival_time,
         departure_time: editForm.departure_time,
         is_active: editForm.is_active,
+        is_hourly: editForm.is_hourly,
+        hourly_rate: editForm.hourly_rate,
       });
 
       setEmployee(updated);
@@ -449,18 +571,44 @@ export default function StaffDetailPage() {
                   onChange={(event) => setEditForm((current) => ({ ...current, departure_time: event.target.value }))}
                 />
               </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-muted-foreground">Hourly wage</label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 150"
+                  disabled={!editForm.is_hourly}
+                  value={editForm.hourly_rate}
+                  onChange={(event) => setEditForm((current) => ({ ...current, hourly_rate: event.target.value }))}
+                />
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="employee-active"
-                type="checkbox"
-                checked={editForm.is_active}
-                onChange={(event) => setEditForm((current) => ({ ...current, is_active: event.target.checked }))}
-                className="h-4 w-4 rounded border-input"
-              />
-              <label htmlFor="employee-active" className="text-sm font-medium text-foreground">
-                Active employee
-              </label>
+            <div className="flex flex-wrap gap-6">
+              <div className="flex items-center gap-2">
+                <input
+                  id="employee-active"
+                  type="checkbox"
+                  checked={editForm.is_active}
+                  onChange={(event) => setEditForm((current) => ({ ...current, is_active: event.target.checked }))}
+                  className="h-4 w-4 rounded border-input"
+                />
+                <label htmlFor="employee-active" className="text-sm font-medium text-foreground">
+                  Active employee
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="employee-hourly"
+                  type="checkbox"
+                  checked={editForm.is_hourly}
+                  onChange={(event) => setEditForm((current) => ({ ...current, is_hourly: event.target.checked }))}
+                  className="h-4 w-4 rounded border-input"
+                />
+                <label htmlFor="employee-hourly" className="text-sm font-medium text-foreground">
+                  Hourly employee (posts transactions on checkout)
+                </label>
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button onClick={handleSaveEmployee} disabled={saving}>
@@ -493,193 +641,298 @@ export default function StaffDetailPage() {
             </div>
           </CardHeader>
           <CardContent className="pt-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2.5">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Email</p>
-                  <p className="text-base text-foreground">{employee.email || 'N/A'}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Phone</p>
-                  <p className="text-base text-foreground">{employee.phone || employee.phone_number || 'N/A'}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Date of Birth</p>
-                  <p className="text-base text-foreground">
-                    {employee.dob || employee.date_of_birth
-                      ? new Date(employee.dob || employee.date_of_birth || '').toLocaleDateString()
-                      : 'N/A'}
-                  </p>
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Working Hours</p>
+                <p className="text-base text-foreground">
+                  {(employee.arrival_time?.slice(0, 5) || '09:00')} - {(employee.departure_time?.slice(0, 5) || '18:00')}
+                </p>
               </div>
-              <div className="space-y-2.5">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Address</p>
-                  <p className="text-base text-foreground">{employee.address || 'N/A'}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Branch / Department</p>
-                  <p className="text-base text-foreground">
-                    {employee.branch?.name || 'No branch'} · {employee.department?.name || 'No department'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Enterprise</p>
-                  <p className="text-base text-foreground">{employee.enterprise?.name || 'N/A'}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Working Hours</p>
-                  <p className="text-base text-foreground">
-                    {(employee.arrival_time?.slice(0, 5) || '09:00')} - {(employee.departure_time?.slice(0, 5) || '18:00')}
-                  </p>
-                </div>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Pay</p>
+                <p className="text-base text-foreground">
+                  {employee.is_hourly
+                    ? `Hourly · ${formatCurrency(employee.hourly_rate)}/hr`
+                    : 'Salaried'}
+                </p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Due</p>
+                <p className="text-xl font-semibold text-primary">{formatCurrency(employee.due)}</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-      
+        {/* Shared date filter applied to both tabs */}
+        <div className="mb-4">
+          <AttendanceDateFilter
+            mode="range"
+            initialDateFormat={dateFormat}
+            initialStartDate={reportStartDate}
+            initialEndDate={reportEndDate}
+            applyLabel="Apply"
+            onApply={({ startDate, endDate, dateFormat: nextFormat }) => {
+              setReportStartDate(startDate);
+              setReportEndDate(endDate);
+              setDateFormat(nextFormat);
+              loadAttendance(startDate, endDate, nextFormat);
+            }}
+          />
+        </div>
 
-        <Card className="mb-4 shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex text-xl font-bold justify-center mb-2 items-center gap-2">
-              <Calendar className="h-5 w-5" />
-              Monthly Attendance
-            </CardTitle>
-            <CardDescription className="text-center text-sm sm:text-base">
-              Filter attendance by date range and review present, late, early, and worked hours.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-          
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="mb-4 bg-transparent border-b rounded-none w-full justify-start h-auto p-0 space-x-6">
+            <TabsTrigger
+              value="attendance"
+              className="data-active:bg-transparent data-active:border-b-2 data-active:border-primary rounded-none px-2 py-3 shadow-none"
+            >
+              <Calendar className="h-4 w-4" />
+              Attendance
+            </TabsTrigger>
+            <TabsTrigger
+              value="statement"
+              className="data-active:bg-transparent data-active:border-b-2 data-active:border-primary rounded-none px-2 py-3 shadow-none"
+            >
+              <Wallet className="h-4 w-4" />
+              Statement
+            </TabsTrigger>
+          </TabsList>
 
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <CheckCircle2 className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Present</div>
-                  <div className="text-xl font-semibold">{presentDays}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <XCircle className="mx-auto mb-2 h-5 w-5 text-rose-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Absent</div>
-                  <div className="text-xl font-semibold">{absentDays}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <Clock className="mx-auto mb-2 h-5 w-5 text-amber-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Late</div>
-                  <div className="text-xl font-semibold">{lateDays}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <AlertCircle className="mx-auto mb-2 h-5 w-5 text-orange-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Early</div>
-                  <div className="text-xl font-semibold">{earlyDays}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <Calendar className="mx-auto mb-2 h-5 w-5 text-blue-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Total Days</div>
-                  <div className="text-xl font-semibold">{employeeDays.length}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-3 text-center">
-                  <Clock className="mx-auto mb-2 h-5 w-5 text-violet-600" />
-                  <div className="text-xs uppercase text-muted-foreground">Worked Hours</div>
-                  <div className="text-xl font-semibold">{workedHours}</div>
-                </CardContent>
-              </Card>
-            </div>
-              <div className="mb-4">
-                <AttendanceDateFilter
-                  mode="range"
-                  initialDateFormat={dateFormat}
-                  initialStartDate={reportStartDate}
-                  initialEndDate={reportEndDate}
-                  applyLabel="Apply"
-                  onApply={({ startDate, endDate, dateFormat: nextFormat }) => {
-                    setReportStartDate(startDate);
-                    setReportEndDate(endDate);
-                    setDateFormat(nextFormat);
-                    loadAttendance(startDate, endDate, nextFormat);
-                  }}
-                />
-              </div>
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
-              <div className="ml-auto flex gap-2">
-                <Button
-                  variant="outline"
-                  onClick={handleExportCsv}
-                  disabled={!employeeDays.length || attendanceLoading}
-                >
-                  Export CSV
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={handleExportPdf}
-                  disabled={!employeeDays.length || attendanceLoading}
-                >
-                  Export PDF
-                </Button>
-              </div>
-            </div>
+          <TabsContent value="attendance">
+            <Card className="shadow-sm">
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <CheckCircle2 className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Present</div>
+                      <div className="text-xl font-semibold">{presentDays}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <XCircle className="mx-auto mb-2 h-5 w-5 text-rose-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Absent</div>
+                      <div className="text-xl font-semibold">{absentDays}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <Clock className="mx-auto mb-2 h-5 w-5 text-amber-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Late</div>
+                      <div className="text-xl font-semibold">{lateDays}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <AlertCircle className="mx-auto mb-2 h-5 w-5 text-orange-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Early</div>
+                      <div className="text-xl font-semibold">{earlyDays}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <Calendar className="mx-auto mb-2 h-5 w-5 text-blue-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Total Days</div>
+                      <div className="text-xl font-semibold">{employeeDays.length}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <Clock className="mx-auto mb-2 h-5 w-5 text-violet-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Worked Hours</div>
+                      <div className="text-xl font-semibold">{workedHours}</div>
+                    </CardContent>
+                  </Card>
+                </div>
 
-            {attendanceLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ) : attendanceError ? (
-              <div className="text-sm text-destructive">{attendanceError}</div>
-            ) : employeeDays.length === 0 ? (
-              <div className="text-sm text-muted-foreground">No attendance data found for this range.</div>
-            ) : (
-              <div className="overflow-x-auto rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Check In</TableHead>
-                      <TableHead>Check Out</TableHead>
-                      <TableHead>Break Out</TableHead>
-                      <TableHead>Break In</TableHead>
-                      <TableHead>Late By</TableHead>
-                      <TableHead>Early By</TableHead>
-                      <TableHead>Worked Hours</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {employeeDays.map((day) => (
-                      <TableRow key={day.attendance_date}>
-                        <TableCell>{formatDateLabel(day, dateFormat)}</TableCell>
-                        <TableCell>
-                          <Badge variant={day.present ? 'default' : 'secondary'}>
-                            {day.present ? 'Present' : 'Absent'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{formatTimeLabel(day.first_check_in)}</TableCell>
-                        <TableCell>{formatTimeLabel(day.last_check_out)}</TableCell>
-                        <TableCell>{formatBreakSessionLabel(day, 'break_out')}</TableCell>
-                        <TableCell>{formatBreakSessionLabel(day, 'break_in')}</TableCell>
-                        <TableCell>{secondsToMinutesLabel(day.late_seconds)}</TableCell>
-                        <TableCell>{secondsToMinutesLabel(day.early_seconds)}</TableCell>
-                        <TableCell>{Number(day.worked_hours || 0).toFixed(2)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <div className="ml-auto flex gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={handleExportCsv}
+                      disabled={!employeeDays.length || attendanceLoading}
+                    >
+                      Export CSV
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={handleExportPdf}
+                      disabled={!employeeDays.length || attendanceLoading}
+                    >
+                      Export PDF
+                    </Button>
+                  </div>
+                </div>
+
+                {attendanceLoading ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ) : attendanceError ? (
+                  <div className="text-sm text-destructive">{attendanceError}</div>
+                ) : employeeDays.length === 0 ? (
+                  <div className="text-sm text-muted-foreground">No attendance data found for this range.</div>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Check In</TableHead>
+                          <TableHead>Check Out</TableHead>
+                          <TableHead>Break Out</TableHead>
+                          <TableHead>Break In</TableHead>
+                          <TableHead>Late By</TableHead>
+                          <TableHead>Early By</TableHead>
+                          <TableHead>Worked Hours</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {employeeDays.map((day) => (
+                          <TableRow key={day.attendance_date}>
+                            <TableCell>{formatDateLabel(day, dateFormat)}</TableCell>
+                            <TableCell>
+                              <Badge variant={day.present ? 'default' : 'secondary'}>
+                                {day.present ? 'Present' : 'Absent'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{formatTimeLabel(day.first_check_in)}</TableCell>
+                            <TableCell>{formatTimeLabel(day.last_check_out)}</TableCell>
+                            <TableCell>{formatBreakSessionLabel(day, 'break_out')}</TableCell>
+                            <TableCell>{formatBreakSessionLabel(day, 'break_in')}</TableCell>
+                            <TableCell>{secondsToMinutesLabel(day.late_seconds)}</TableCell>
+                            <TableCell>{secondsToMinutesLabel(day.early_seconds)}</TableCell>
+                            <TableCell>{Number(day.worked_hours || 0).toFixed(2)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="statement">
+            <Card className="shadow-sm">
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  <Card className="border-primary/20">
+                    <CardContent className="p-3 text-center">
+                      <div className="text-xs uppercase text-muted-foreground">Due Balance</div>
+                      <div className="text-xl font-semibold text-primary">{formatCurrency(statement?.employee?.due)}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <div className="text-xs uppercase text-muted-foreground">Opening</div>
+                      <div className="text-xl font-semibold">{formatCurrency(statement?.summary?.opening_balance)}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <div className="text-xs uppercase text-muted-foreground">Range Total</div>
+                      <div className="text-xl font-semibold">{formatCurrency(statement?.summary?.total_amount)}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <div className="text-xs uppercase text-muted-foreground">Transactions</div>
+                      <div className="text-xl font-semibold">{statement?.summary?.transaction_count ?? 0}</div>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <div className="ml-auto flex gap-2">
+                    <Button
+                      onClick={() => setTransactionFormOpen(true)}
+                      className="gap-2"
+                    >
+                      <Plus className="h-4 w-4" />
+                      New Transaction
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={handleExportStatementCsv}
+                      disabled={!statement?.transactions?.length || statementLoading}
+                    >
+                      Export CSV
+                    </Button>
+                  </div>
+                </div>
+
+                {statementLoading ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ) : statementError ? (
+                  <div className="text-sm text-destructive">{statementError}</div>
+                ) : !statement?.transactions?.length ? (
+                  <div className="text-sm text-muted-foreground">No transactions found for this range.</div>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Description</TableHead>
+                          <TableHead className="text-right">Amount</TableHead>
+                          <TableHead className="text-right">Running Balance</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {statement.transactions.map((row) => (
+                          <TableRow key={row.id}>
+                            <TableCell>
+                              {dateFormat === 'bs' ? (row.date_bs || row.date) : row.date_ad || row.date}
+                            </TableCell>
+                            <TableCell>{row.desc || '—'}</TableCell>
+                            <TableCell className="text-right font-medium">{formatCurrency(row.amount)}</TableCell>
+                            <TableCell className="text-right">{formatCurrency(row.running_balance)}</TableCell>
+                            <TableCell className="text-right">
+                              <button
+                                className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                title="Delete transaction"
+                                disabled={transactionDeleteLoading === row.id}
+                                onClick={() => handleDeleteStatementTransaction(row.id)}
+                              >
+                                {transactionDeleteLoading === row.id ? (
+                                  <Loader className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-4 w-4" />
+                                )}
+                              </button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+
+        {transactionFormOpen && (
+          <TransactionFormDialog
+            isOpen
+            onClose={() => setTransactionFormOpen(false)}
+            onSuccess={() => {
+              setStatementRefreshKey((key) => key + 1);
+            }}
+            employees={employee ? [{ id: employee.id, name: employee.name, employee_code: employee.employee_code }] : []}
+            dateFormat={dateFormat}
+            defaultEmployeeId={Number(staffId)}
+          />
+        )}
       
     </div>
   );

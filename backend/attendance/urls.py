@@ -13,6 +13,7 @@ from .views import (
     sse_events_view,
     LateArrivalsAPIView,
     EarlyDeparturesAPIView,
+    ManualAttendanceEventAPIView,
 )
 from .auth_views import LoginAPIView, LogoutAPIView, CurrentUserAPIView
 from .user_management_views import (
@@ -50,5 +51,6 @@ urlpatterns = [
             name='monthly_summary_detailed'),
     
     path('api/events/stream/', sse_events_view, name='events_stream'),
+    path('api/attendance/manual-event/', ManualAttendanceEventAPIView.as_view(), name='manual_event'),
     path('', include('device.iclock_urls')),
 ]

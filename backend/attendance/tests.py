@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from attendance.models import AttendanceEvent, DailyAttendance
 from attendance.date_utils import ad_to_bs, format_bs_date
-from attendance.services import build_dashboard_rows, record_device_event
+from attendance.services import build_dashboard_rows, parse_device_timestamp, record_device_event
 from enterprise.models import Employee, Enterprise, Branch
 from device.models import BiometricDevice, EmployeeBiometricMapping
 
@@ -118,6 +118,30 @@ class AttendanceAggregationTests(TestCase):
         row = payload['attendance_rows'][0]
         self.assertEqual(row['summary']['attendance_date_ad'], str(timezone.localdate(base_time)))
         self.assertEqual(row['summary']['attendance_date_bs'], expected_bs)
+
+    def test_parse_device_timestamp_accepts_iso_8601_zulu(self):
+        parsed = parse_device_timestamp('2026-08-09T03:15:00.000Z')
+        self.assertEqual(parsed.utcoffset().total_seconds(), 0)
+        self.assertEqual(parsed.replace(tzinfo=None), datetime(2026, 8, 9, 3, 15))
+
+    def test_manual_event_posts_selected_time_not_now(self):
+        self.employee.role = 'admin'
+        self.employee.is_hourly = False
+        self.employee.save()
+        response = self.client.post(
+            '/attendance/api/attendance/manual-event/',
+            {
+                'employee_id': self.employee.id,
+                'event_type': 0,
+                'event_time': '2026-08-09T03:15:00.000Z',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        event_id = response.json()['event']['id']
+        stored = AttendanceEvent.objects.get(id=event_id)
+        self.assertEqual(stored.event_time.replace(tzinfo=None), datetime(2026, 8, 9, 3, 15))
+        self.assertEqual(stored.event_time.utcoffset().total_seconds(), 0)
 
     def test_monthly_summary_accepts_bs_dates_when_date_format_is_bs(self):
         base_time = timezone.make_aware(datetime(2026, 5, 5, 9, 0, 0), timezone.get_current_timezone())

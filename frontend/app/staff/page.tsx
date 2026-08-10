@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ArrowRight, Building2, ChevronRight, Pencil, Search, ShieldCheck, Users, Loader, RotateCcw } from 'lucide-react';
+import { formatCurrency } from '@/lib/utils';
 
 type StaffItem = {
   id: number;
@@ -21,6 +22,7 @@ type StaffItem = {
   branch?: { id: number; name: string } | null;
   department?: { id: number; name: string } | null;
   user?: { is_superuser?: boolean; is_admin?: boolean } | null;
+  due?: number | null;
   created_at?: string;
 };
 
@@ -107,6 +109,7 @@ export default function StaffPage() {
           branch: employee.branch ? { id: employee.branch.id, name: employee.branch.name } : null,
           department: employee.department ? { id: employee.department.id, name: employee.department.name } : null,
           user: employee.user,
+          due: employee.due,
           created_at: employee.created_at,
         })));
       } catch (err) {
@@ -149,6 +152,7 @@ export default function StaffPage() {
         branch: employee.branch ? { id: employee.branch.id, name: employee.branch.name } : null,
         department: employee.department ? { id: employee.department.id, name: employee.department.name } : null,
         user: employee.user,
+        due: employee.due,
         created_at: employee.created_at,
       }));
 
@@ -401,6 +405,7 @@ export default function StaffPage() {
                       <TableHead>Branch</TableHead>
                       <TableHead>Department</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Due</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -431,6 +436,9 @@ export default function StaffPage() {
                           <Badge variant={employee.is_active === false ? 'secondary' : 'default'} className="rounded-full px-3 py-1">
                             {employee.is_active === false ? 'Inactive' : 'Active'}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="text-right font-medium">
+                          {formatCurrency(employee.due)}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">

@@ -75,6 +75,51 @@ class EmployeeDetailAPITests(TestCase):
 		self.assertEqual(response.status_code, 400)
 		self.assertIn('Department does not belong to the selected branch', str(response.data))
 
+	def test_update_employee_pay_fields(self):
+		response = self.client.put(
+			f'/enterprise/api/employees/{self.employee.id}/',
+			{
+				'is_hourly': True,
+				'hourly_rate': 150.5,
+			},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.employee.refresh_from_db()
+		self.assertTrue(self.employee.is_hourly)
+		self.assertEqual(self.employee.hourly_rate, 150.5)
+
+	def test_update_employee_rejects_negative_rate(self):
+		response = self.client.put(
+			f'/enterprise/api/employees/{self.employee.id}/',
+			{
+				'is_hourly': True,
+				'hourly_rate': -10,
+			},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn('cannot be negative', str(response.data))
+
+	def test_update_employee_clears_rate_with_blank(self):
+		self.employee.is_hourly = True
+		self.employee.hourly_rate = 100.0
+		self.employee.save()
+
+		response = self.client.put(
+			f'/enterprise/api/employees/{self.employee.id}/',
+			{
+				'hourly_rate': '',
+			},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.employee.refresh_from_db()
+		self.assertIsNone(self.employee.hourly_rate)
+
 
 class EmployeeCreateAndSyncAPITests(TestCase):
 	def setUp(self):

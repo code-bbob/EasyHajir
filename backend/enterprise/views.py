@@ -196,6 +196,8 @@ class EmployeeDetailAPIView(APIView):
         arrival_time = request.data.get('arrival_time')
         departure_time = request.data.get('departure_time')
         is_active = request.data.get('is_active')
+        is_hourly = request.data.get('is_hourly')
+        hourly_rate = request.data.get('hourly_rate')
 
         branch = employee.branch
         department = employee.department
@@ -243,6 +245,24 @@ class EmployeeDetailAPIView(APIView):
                 employee.is_active = is_active.lower() in ('1', 'true', 'yes', 'on')
             else:
                 employee.is_active = bool(is_active)
+
+        if is_hourly is not None:
+            if isinstance(is_hourly, str):
+                employee.is_hourly = is_hourly.lower() in ('1', 'true', 'yes', 'on')
+            else:
+                employee.is_hourly = bool(is_hourly)
+
+        if hourly_rate is not None:
+            if hourly_rate in ('', None, False):
+                employee.hourly_rate = None
+            else:
+                try:
+                    parsed_rate = float(hourly_rate)
+                except (TypeError, ValueError):
+                    return Response({'error': 'Invalid hourly_rate. Expected a number'}, status=HTTP_400_BAD_REQUEST)
+                if parsed_rate < 0:
+                    return Response({'error': 'hourly_rate cannot be negative'}, status=HTTP_400_BAD_REQUEST)
+                employee.hourly_rate = parsed_rate
 
         if arrival_time is not None:
             if arrival_time in ('', None, False):

@@ -109,6 +109,9 @@ class Employee(models.Model):
     role = models.CharField(choices=[('admin', 'Admin'), ('employee', 'Employee')], default='employee', max_length=20)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    due = models.FloatField(null=True, blank=True)
+    is_hourly = models.BooleanField(default=False)
+    hourly_rate = models.FloatField(null=True,blank=True)
 
     class Meta:
         ordering = ['name', 'employee_code']

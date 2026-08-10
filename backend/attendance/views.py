@@ -788,6 +788,68 @@ class IClockGetRequestView(APIView):
         return _plain_text_response('OK')
 
 
+@method_decorator(csrf_exempt, name='dispatch')
+class ManualAttendanceEventAPIView(APIView):
+    """Admin endpoint to manually post a check-in/check-out/break/OT event.
+
+    Useful when an employee missed a punch. The event is recorded through the
+    normal pipeline (so attendance summaries and hourly employee transactions
+    are reconciled automatically) and the updated summary is returned.
+
+    POST body:
+    - employee_id: id of the employee (must belong to the admin's enterprise)
+    - event_type: 0-5 or 'checkin'/'checkout'/'breakin'/'breakout'/'otin'/'otout'
+    - event_time: optional ISO datetime (defaults to now); use a past value to
+      backfill an event on a previous day
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        employee_id = _parse_optional_int(request.data.get('employee_id'))
+        if employee_id is None:
+            return Response({'error': 'employee_id is required'}, status=400)
+
+        employee = Employee.objects.filter(id=employee_id, enterprise=enterprise).first()
+        if employee is None:
+            return Response({'error': 'Employee not found for your enterprise'}, status=404)
+
+        event_code = parse_event_code(request.data.get('event_type'))
+        if event_code is None:
+            return Response(
+                {'error': "event_type must be one of: checkin, checkout, breakin, breakout, otin, otout (or code 0-5)"},
+                status=400,
+            )
+
+        event_time = request.data.get('event_time')
+        parsed_time = parse_device_timestamp(event_time) if event_time else timezone.now()
+
+        summary, event = record_device_event(
+            employee=employee,
+            event_type=event_code,
+            event_time=parsed_time,
+            source='manual',
+            raw_payload={'posted_by': str(request.user.id)},
+        )
+
+        attendance_date = summary.attendance_date
+        return Response({
+            'message': 'Event recorded successfully',
+            'event': {
+                'id': event.id,
+                'employee_id': employee.id,
+                'event_type': event.event_type,
+                'event_time': event.event_time.isoformat(),
+            },
+            'attendance_date': str(attendance_date),
+            'attendance_date_bs': str(summary.attendance_date_bs) if summary.attendance_date_bs else None,
+            'summary': _serialize_summary_min(summary),
+        })
+
+
 def _sse_event_stream(request):
     """Streaming generator for SSE events. Returns event text blocks.
 

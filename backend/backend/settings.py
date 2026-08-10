@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'device',
     'enterprise',
     'attendance',
+    'transaction',
 ]
 
 MIDDLEWARE = [

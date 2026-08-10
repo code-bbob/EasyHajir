@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AttendanceReportTabs } from '@/components/attendance-report-tabs';
+import { PostAttendanceEventDialog } from '@/components/PostAttendanceEventDialog';
 import { Loader } from 'lucide-react';
 
 type AttendanceRow = DashboardData['attendance_rows'][number];
@@ -141,6 +142,9 @@ function AttendanceContent() {
   const [attendanceRows, setAttendanceRows] = useState<AttendanceRow[]>([]);
   const [allAttendanceRows, setAllAttendanceRows] = useState<AttendanceRow[]>([]);
   const seenEventKeysRef = useRef<Set<string>>(new Set());
+
+  const [manualPostOpen, setManualPostOpen] = useState(false);
+  const [rowsRefreshKey, setRowsRefreshKey] = useState(0);
 
   const [initialized, setInitialized] = useState(false);
 
@@ -285,7 +289,7 @@ function AttendanceContent() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, currentDateFormat, selectedBranchId, selectedDepartmentId, currentPage, showAll, attendanceDate]);
+  }, [isAuthenticated, currentDateFormat, selectedBranchId, selectedDepartmentId, currentPage, showAll, attendanceDate, rowsRefreshKey]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -456,6 +460,14 @@ function AttendanceContent() {
               </div>
               <div className="flex items-center gap-2">
                 <DateFormatBadge format={currentDateFormat} />
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => setManualPostOpen(true)}
+                  className="rounded-2xl"
+                >
+                  Post Event
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -657,6 +669,22 @@ function AttendanceContent() {
               </div>
             </CardContent>
           </Card>
+
+          {manualPostOpen && (
+            <PostAttendanceEventDialog
+              isOpen
+              onClose={() => setManualPostOpen(false)}
+              onSuccess={() => {
+                setRowsRefreshKey((key) => key + 1);
+                if (showAll) {
+                  handleShowAll();
+                }
+              }}
+              rows={showAll ? allAttendanceRows : attendanceRows}
+              attendanceDate={attendanceDate}
+              dateFormat={currentDateFormat}
+            />
+          )}
 
         </div>
       </div>

@@ -481,6 +481,54 @@ class ApiClient {
       this.request<DepartmentDashboardData>(`/attendance/api/dashboard/department/${departmentId}/`),
   };
 
+  // Manual attendance event posting (admin)
+  attendance = {
+    postManualEvent: (data: { employee_id: number; event_type: number | string; event_time?: string }) =>
+      this.request<any>('/attendance/api/attendance/manual-event/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  };
+
+  // Employee transaction / statement endpoints
+  transactions = {
+    list: (options: {
+      employeeId?: number | null;
+      branchId?: number | null;
+      departmentId?: number | null;
+      startDate?: string | null;
+      endDate?: string | null;
+      dateFormat?: 'ad' | 'bs';
+      page?: number;
+    } = {}) => {
+      const params = new URLSearchParams();
+      if (options.employeeId) params.append('employee_id', options.employeeId.toString());
+      if (options.branchId) params.append('branch_id', options.branchId.toString());
+      if (options.departmentId) params.append('department_id', options.departmentId.toString());
+      if (options.startDate) params.append('start_date', options.startDate);
+      if (options.endDate) params.append('end_date', options.endDate);
+      if (options.dateFormat) params.append('date_format', options.dateFormat);
+      if (options.page) params.append('page', options.page.toString());
+      const queryString = params.toString();
+      return this.request<any>(`/transaction/api/transactions/${queryString ? `?${queryString}` : ''}`);
+    },
+    create: (data: {
+      employee_id: number;
+      amount: number;
+      date: string;
+      date_format?: 'ad' | 'bs';
+      desc?: string;
+    }) =>
+      this.request<any>('/transaction/api/transactions/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    delete: (id: number) =>
+      this.request<any>(`/transaction/api/transactions/${id}/`, {
+        method: 'DELETE',
+      }),
+  };
+
   // Device endpoints
   device = {
     heartbeat: () =>
