@@ -19,7 +19,7 @@ class DepartmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Department
-        fields = ['id', 'name', 'branch', 'created_at']
+        fields = ['id', 'name', 'branch', 'arrival_time', 'departure_time', 'working_days', 'created_at']
 
 
 class EnterpriseHierarchySerializer(serializers.ModelSerializer):
@@ -34,14 +34,14 @@ class EnterpriseHierarchySerializer(serializers.ModelSerializer):
 class EnterpriseSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = Enterprise
-        fields = ['id', 'name', 'date_format_preference']
+        fields = ['id', 'name', 'date_format_preference', 'working_days']
 
 
 class EnterpriseDetailSerializer(serializers.ModelSerializer):
     """Full enterprise details with editable fields"""
     class Meta:
         model = Enterprise
-        fields = ['id', 'name', 'address', 'contact_email', 'contact_phone', 'licensed', 'licensed_until', 'max_alowed_employees', 'date_format_preference', 'created_at']
+        fields = ['id', 'name', 'address', 'contact_email', 'contact_phone', 'licensed', 'licensed_until', 'max_alowed_employees', 'date_format_preference', 'working_days', 'created_at']
         read_only_fields = ['id', 'created_at']
 
 
@@ -126,7 +126,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'employee_code', 'name', 'avatar', 'email', 'address', 'phone', 'dob',
             'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'is_active', 'created_at',
-            'due', 'is_hourly', 'hourly_rate',
+            'due', 'is_hourly', 'hourly_rate', 'overtime_rate',
         ]
         read_only_fields = ['id', 'created_at']
 
@@ -153,6 +153,9 @@ class EmployeeCreateSerializer(serializers.Serializer):
     branch_id = serializers.IntegerField(required=True)
     department_id = serializers.IntegerField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False, default=True)
+    is_hourly = serializers.BooleanField(required=False, default=False)
+    hourly_rate = serializers.FloatField(required=False, allow_null=True)
+    overtime_rate = serializers.FloatField(required=False, allow_null=True)
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -213,6 +216,9 @@ class EmployeeCreateSerializer(serializers.Serializer):
         departure_time = validated_data.pop('departure_time', None)
         avatar = validated_data.pop('avatar', None)
         is_active = validated_data.pop('is_active', True)
+        is_hourly = validated_data.pop('is_hourly', False)
+        hourly_rate = validated_data.pop('hourly_rate', None)
+        overtime_rate = validated_data.pop('overtime_rate', None)
 
         with transaction.atomic():
             if provided_employee_code:
@@ -251,6 +257,9 @@ class EmployeeCreateSerializer(serializers.Serializer):
                 phone=phone,
                 dob=dob,
                 is_active=is_active,
+                is_hourly=is_hourly,
+                hourly_rate=hourly_rate,
+                overtime_rate=overtime_rate,
             )
 
         return employee

@@ -25,6 +25,12 @@ class Enterprise(models.Model):
         default='ad',
         help_text='Preferred date format for attendance and reports'
     )
+    working_days = models.JSONField(
+        default=None,
+        blank=True,
+        null=True,
+        help_text='Company-wide working weekdays as [0..6] (Mon=0 ... Sun=6). Defaults to Sun-Fri.',
+    )
 
     class Meta:
         ordering = ['name']
@@ -57,6 +63,12 @@ class Department(models.Model):
     arrival_time = models.TimeField(default=_time(hour=9, minute=0))
     departure_time = models.TimeField(default=_time(hour=18, minute=0))
     created_at = models.DateTimeField(auto_now_add=True)
+    working_days = models.JSONField(
+        default=None,
+        blank=True,
+        null=True,
+        help_text='Department working weekdays as [0..6] (Mon=0 ... Sun=6). Falls back to the enterprise default when unset.',
+    )
     
     class Meta:
         ordering = ['name']
@@ -112,6 +124,11 @@ class Employee(models.Model):
     due = models.FloatField(null=True, blank=True)
     is_hourly = models.BooleanField(default=False)
     hourly_rate = models.FloatField(null=True,blank=True)
+    overtime_rate = models.FloatField(
+        null=True,
+        blank=True,
+        help_text='Hourly rate paid for work on off-days/holidays. Defaults to hourly_rate when unset.',
+    )
 
     class Meta:
         ordering = ['name', 'employee_code']

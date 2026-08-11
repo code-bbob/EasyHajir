@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useFilters } from '@/hooks/useFilters';
+import { useDateFormatPreference, getDateFormatPreference } from '@/hooks/use-date-format';
+import { getMonthToDateBounds } from '@/lib/date-utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,7 +15,7 @@ import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { TransactionFormDialog } from '@/components/TransactionFormDialog';
 import { buildCsv, downloadCsv } from '@/lib/report-export';
 import { formatCurrency } from '@/lib/utils';
-import { ArrowRight, Users, Wallet, TrendingUp, ReceiptText, Loader, Plus, Trash2 } from 'lucide-react';
+import { Calendar, History, ReceiptText, Loader, Plus, Trash2 } from 'lucide-react';
 
 type TransactionRow = {
   id: number;
@@ -32,38 +34,23 @@ type TransactionPageResponse = {
   employee?: { id: number; name: string; employee_code: string; due?: number | null } | null;
   start_date?: string | null;
   end_date?: string | null;
-  summary?: {
-    opening_balance: number;
-    total_amount: number;
-    closing_balance: number;
-    transaction_count: number;
-    employee_count: number;
-  };
   transactions?: TransactionRow[];
   count?: number;
   next?: string | null;
   previous?: string | null;
 };
 
-function getCurrentMonthBounds() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 2);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
-  };
-}
-
 export default function TransactionsPage() {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const router = useRouter();
   const { selectedBranchId, selectedDepartmentId } = useFilters();
-  const monthBounds = useMemo(() => getCurrentMonthBounds(), []);
+  const { dateFormat: prefDateFormat, loading: datePrefLoading } = useDateFormatPreference();
+  const initialFormat = useMemo(() => getDateFormatPreference(), []);
 
-  const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>('ad');
-  const [startDate, setStartDate] = useState(monthBounds.startDate);
-  const [endDate, setEndDate] = useState(monthBounds.endDate);
+  const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>(initialFormat);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [rangeInitialized, setRangeInitialized] = useState(false);
   const [employeeId, setEmployeeId] = useState<string>('');
   const [employees, setEmployees] = useState<{ id: number; name: string; employee_code: string }[]>([]);
   const [employeesLoading, setEmployeesLoading] = useState(false);
@@ -80,6 +67,17 @@ export default function TransactionsPage() {
       router.push('/login');
     }
   }, [authLoading, isAuthenticated, router]);
+
+  // Default range: first of the current month through today, in the
+  // enterprise's preferred calendar (AD or BS). Applied during render once
+  // the preference is known so the initial fetch uses the right bounds.
+  if (!rangeInitialized && !datePrefLoading) {
+    const bounds = getMonthToDateBounds(prefDateFormat);
+    setDateFormat(prefDateFormat);
+    setStartDate(bounds.startDate);
+    setEndDate(bounds.endDate);
+    setRangeInitialized(true);
+  }
 
   // Load employees for the dropdown filter (respecting sidebar filters)
   useEffect(() => {
@@ -113,6 +111,7 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    if (!rangeInitialized) return;
     let cancelled = false;
 
     const loadTransactions = async () => {
@@ -146,10 +145,9 @@ export default function TransactionsPage() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, employeeId, selectedBranchId, selectedDepartmentId, startDate, endDate, dateFormat, currentPage, refreshKey]);
+  }, [isAuthenticated, employeeId, selectedBranchId, selectedDepartmentId, startDate, endDate, dateFormat, currentPage, refreshKey, rangeInitialized]);
 
   const rows = data?.transactions || [];
-  const summary = data?.summary;
   const totalPages = Math.max(1, Math.ceil((data?.count || 0) / 30));
 
   const handleDeleteTransaction = async (transactionId: number) => {
@@ -169,7 +167,7 @@ export default function TransactionsPage() {
     if (!rows.length) return;
 
     const csv = buildCsv([
-      ['Date', 'Employee', 'Code', 'Branch', 'Department', 'Description', 'Amount', 'Running Balance'],
+      ['Date', 'Employee', 'Code', 'Branch', 'Department', 'Description', 'Amount'],
       ...rows.map((row) => [
         dateFormat === 'bs' ? (row.date_bs || row.date) : row.date_ad || row.date,
         row.employee.name,
@@ -178,7 +176,6 @@ export default function TransactionsPage() {
         row.department?.name || '',
         row.desc || '',
         Number(row.amount || 0).toFixed(2),
-        Number(row.running_balance || 0).toFixed(2),
       ]),
     ]);
 
@@ -186,122 +183,74 @@ export default function TransactionsPage() {
   };
 
   return (
-    <div className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="space-y-3">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              Employee transactions & dues.
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Review posted hourly transactions, running balances, and outstanding dues across your staff.
-            </p>
-          </div>
+    <div className="flex-1 py-4 px-4 sm:px-6 lg:px-8 w-full max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+            Transactions
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Posted hourly-pay transactions for the selected range.
+          </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:min-w-[24rem]">
+        <div className="flex items-center gap-2">
           <Button
-            className="justify-center gap-2 rounded-2xl"
+            variant="outline"
             onClick={() => {
+              const bounds = getMonthToDateBounds(dateFormat);
               setCurrentPage(1);
-              setStartDate(monthBounds.startDate);
-              setEndDate(monthBounds.endDate);
+              setStartDate(bounds.startDate);
+              setEndDate(bounds.endDate);
               setEmployeeId('');
             }}
           >
-            <ArrowRight className="h-4 w-4" />
+            <Calendar className="h-4 w-4" />
             This month
           </Button>
           <Button
             variant="outline"
-            className="justify-center gap-2 rounded-2xl"
             onClick={() => {
               setCurrentPage(1);
               setStartDate('');
               setEndDate('');
             }}
           >
-            <TrendingUp className="h-4 w-4" />
+            <History className="h-4 w-4" />
             All time
           </Button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Card className="rounded-3xl border-border/60 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total due</CardTitle>
-            <Wallet className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-semibold tracking-tight">{formatCurrency(summary?.closing_balance)}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Cumulative across the filtered staff</p>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-3xl border-border/60 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Posted in range</CardTitle>
-            <TrendingUp className="h-4 w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-semibold tracking-tight">{formatCurrency(summary?.total_amount)}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {summary?.transaction_count ?? 0} transactions
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-3xl border-border/60 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Opening balance</CardTitle>
-            <ReceiptText className="h-4 w-4 text-sky-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-semibold tracking-tight">{formatCurrency(summary?.opening_balance)}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Carried in before the selected range</p>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-3xl border-border/60 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Employees</CardTitle>
-            <Users className="h-4 w-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-semibold tracking-tight">{summary?.employee_count ?? 0}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Staff with transactions in range</p>
-          </CardContent>
-        </Card>
-      </div>
-
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <AttendanceDateFilter
-            mode="range"
-            initialDateFormat={dateFormat}
-            initialStartDate={startDate}
-            initialEndDate={endDate}
-            applyLabel="Apply"
-            onApply={({ startDate: nextStart, endDate: nextEnd, dateFormat: nextFormat }) => {
-              setStartDate(nextStart);
-              setEndDate(nextEnd);
-              setDateFormat(nextFormat);
-              setCurrentPage(1);
-            }}
-          />
+          {rangeInitialized && (
+            <AttendanceDateFilter
+              mode="range"
+              initialDateFormat={dateFormat}
+              initialStartDate={startDate}
+              initialEndDate={endDate}
+              applyLabel="Apply"
+              onApply={({ startDate: nextStart, endDate: nextEnd, dateFormat: nextFormat }) => {
+                setStartDate(nextStart);
+                setEndDate(nextEnd);
+                setDateFormat(nextFormat);
+                setCurrentPage(1);
+              }}
+            />
+          )}
         </div>
 
         <div className="space-y-2">
           <label className="text-sm font-medium text-muted-foreground">Employee</label>
           <select
-            className="h-11 w-full rounded-2xl border border-input bg-background px-3 text-sm"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             value={employeeId}
             onChange={(event) => {
               setEmployeeId(event.target.value);
@@ -319,18 +268,18 @@ export default function TransactionsPage() {
         </div>
       </div>
 
-      <Card className="rounded-3xl border-border/60 shadow-sm">
-        <CardHeader className="space-y-4 border-b border-border/60">
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <CardTitle className="text-xl">Transactions</CardTitle>
-              <CardDescription>
-                Each row reflects the posted amount and the running balance of that employee at that date.
-              </CardDescription>
-            </div>
+      <Card className="shadow-sm border-border/50">
+        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-border/60">
+          <div>
+            <CardTitle>Transactions</CardTitle>
+            <CardDescription>
+              {data?.count ? `${data.count} transaction${data.count === 1 ? '' : 's'} in the selected range` : 'No transactions yet'}
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
             <Button
               onClick={() => setTransactionFormOpen(true)}
-              className="rounded-2xl gap-2 whitespace-nowrap"
+              className="gap-2 whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
               New Transaction
@@ -339,7 +288,7 @@ export default function TransactionsPage() {
               variant="outline"
               onClick={handleExportCsv}
               disabled={!rows.length || loading}
-              className="rounded-2xl gap-2 whitespace-nowrap"
+              className="gap-2 whitespace-nowrap"
             >
               {loading ? (
                 <>
@@ -361,7 +310,7 @@ export default function TransactionsPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <Wallet className="h-10 w-10 text-muted-foreground/60" />
+              <ReceiptText className="h-10 w-10 text-muted-foreground/60" />
               <div>
                 <h3 className="text-lg font-semibold">No transactions found</h3>
                 <p className="text-sm text-muted-foreground">
@@ -374,20 +323,19 @@ export default function TransactionsPage() {
               <div className="overflow-x-auto px-2">
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                    <TableRow>
                       <TableHead>Date</TableHead>
                       <TableHead>Employee</TableHead>
                       <TableHead>Branch</TableHead>
                       <TableHead>Department</TableHead>
                       <TableHead>Description</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">Running Balance</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {rows.map((row) => (
-                      <TableRow key={row.id} className="cursor-pointer transition-colors hover:bg-primary/5">
+                      <TableRow key={row.id} className="transition-colors hover:bg-muted/50">
                         <TableCell className="whitespace-nowrap">
                           {dateFormat === 'bs' ? (row.date_bs || row.date) : row.date_ad || row.date}
                         </TableCell>
@@ -404,10 +352,9 @@ export default function TransactionsPage() {
                         <TableCell>{row.department?.name || '—'}</TableCell>
                         <TableCell>{row.desc || '—'}</TableCell>
                         <TableCell className="text-right font-medium">{formatCurrency(row.amount)}</TableCell>
-                        <TableCell className="text-right">{formatCurrency(row.running_balance)}</TableCell>
                         <TableCell className="text-right">
                           <button
-                            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                             title="Delete transaction"
                             disabled={deleteLoading === row.id}
                             onClick={(e) => {
@@ -438,21 +385,17 @@ export default function TransactionsPage() {
                     size="sm"
                     onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1 || loading}
-                    className="rounded-full"
                   >
                     Previous
                   </Button>
-                  <div className="flex items-center gap-1">
-                    <span className="text-sm font-medium">
-                      Page {currentPage} of {totalPages}
-                    </span>
-                  </div>
+                  <span className="text-sm font-medium">
+                    Page {currentPage} of {totalPages}
+                  </span>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
                     disabled={currentPage === totalPages || loading}
-                    className="rounded-full"
                   >
                     Next
                   </Button>

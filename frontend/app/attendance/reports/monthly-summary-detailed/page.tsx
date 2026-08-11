@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useCallback, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { useFilters } from '@/hooks/useFilters';
 import { useDateFormatPreference } from '@/hooks/use-date-format';
@@ -14,6 +14,7 @@ import { AttendanceReportTabs } from '@/components/attendance-report-tabs';
 import { Input } from '@/components/ui/input';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { getDaysInMonth, getTodayDate } from 'bs-ad-calendar-react';
+import { bsToAD, formatADDate, parseDateString } from '@/lib/date-utils';
 
 function padDate(d: Date) {
   const y = d.getFullYear();
@@ -119,8 +120,45 @@ export default function MonthlySummaryDetailedPage() {
   const [allRows, setAllRows] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [pageSize, setPageSize] = useState(30);
+  const [showWorkingOnly, setShowWorkingOnly] = useState(false);
+
+  // Column metadata (holiday / working-day) derived from the backend response.
+  const columnMeta = useMemo(() => {
+    const meta = new Map<string, { is_working_day: boolean; holiday?: string | null }>();
+    const firstRowDays = data?.rows?.[0]?.days || [];
+    for (const day of firstRowDays) {
+      if (day?.attendance_date) {
+        meta.set(day.attendance_date, {
+          is_working_day: Boolean(day.is_working_day),
+          holiday: day.holiday || null,
+        });
+      }
+    }
+    return meta;
+  }, [data]);
+
+  const getDayMeta = useCallback(
+    (reportDate: string) => {
+      const adKey =
+        currentDateFormat === 'bs'
+          ? (() => {
+              const parsed = parseDateString(reportDate);
+              if (!parsed) return reportDate;
+              const ad = bsToAD(parsed.year, parsed.month, parsed.day);
+              return formatADDate(ad);
+            })()
+          : reportDate;
+      return columnMeta.get(adKey);
+    },
+    [columnMeta, currentDateFormat]
+  );
 
   const reportDates = useMemo(() => getRangeDates(startDate, endDate, currentDateFormat), [startDate, endDate, currentDateFormat]);
+
+  const visibleDates = useMemo(() => {
+    if (!showWorkingOnly) return reportDates;
+    return reportDates.filter((d) => getDayMeta(d)?.is_working_day);
+  }, [reportDates, showWorkingOnly, getDayMeta]);
 
   const reportLabel = useMemo(() => {
     return startDate && endDate ? `${startDate} — ${endDate}` : 'Selected dates';
@@ -284,6 +322,15 @@ export default function MonthlySummaryDetailedPage() {
         )}
 
         <div className="flex flex-wrap items-center gap-4 mt-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <Button
+              variant={showWorkingOnly ? 'secondary' : 'outline'}
+              className="rounded-full px-6"
+              onClick={() => setShowWorkingOnly((v) => !v)}
+            >
+              {showWorkingOnly ? 'Showing working days only' : 'Show only working days'}
+            </Button>
+          </div>
           <div className="ml-auto flex gap-2">
             <Button variant="outline" className="rounded-full px-6" onClick={handleExportCsv} disabled={!data?.rows?.length}>
               Export CSV
@@ -364,14 +411,27 @@ export default function MonthlySummaryDetailedPage() {
                     <TableHead>S.N.</TableHead>
                     <TableHead>Employee</TableHead>
 
-                    {reportDates.map((d) => {
+                    {visibleDates.map((d) => {
                       const { firstLine, secondLine } = formatDayLabel(d, currentDateFormat);
+                      const meta = getDayMeta(d);
+                      const isHoliday = Boolean(meta?.holiday);
+                      const isWorking = Boolean(meta?.is_working_day);
+
+                      let headerClass = '';
+                      if (isHoliday) {
+                        headerClass = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+                      } else if (!isWorking) {
+                        headerClass = 'bg-muted/60 text-muted-foreground';
+                      }
 
                       return (
-                        <TableHead key={d}>
+                        <TableHead key={d} className={headerClass}>
                           <div className="leading-tight">
                             <div>{firstLine}</div>
                             <div>{secondLine}</div>
+                            {isHoliday && (
+                              <div className="text-[0.6rem] font-semibold uppercase tracking-wide">{meta?.holiday}</div>
+                            )}
                           </div>
                         </TableHead>
                       );
@@ -386,35 +446,57 @@ export default function MonthlySummaryDetailedPage() {
 
                 <TableBody>
                   {paginatedRows.map((item: any, i: number) => {
-                    console.log(item);
-                    const dayValues = (item.days || []).map((day: any) => {
+                    const dayMap = new Map<string, any>();
+                    (item.days || []).forEach((day: any) => {
+                      if (day?.attendance_date) dayMap.set(day.attendance_date, day);
+                    });
+
+                    const visibleDayValues = visibleDates.map((d) => {
+                      const meta = getDayMeta(d);
+                      const adKey =
+                        currentDateFormat === 'bs'
+                          ? (() => {
+                              const parsed = parseDateString(d);
+                              if (!parsed) return d;
+                              return formatADDate(bsToAD(parsed.year, parsed.month, parsed.day));
+                            })()
+                          : d;
+                      const day = dayMap.get(adKey);
+
+                      if (meta?.holiday) return 'H';
+                      if (!meta?.is_working_day) return day?.present ? 'P*' : 'O';
                       if (!day?.present) return 'A';
-                      if (day.late_seconds > 0) return 'L';
-                      if (day.early_seconds > 0) return 'E';
+                      if (Number(day?.late_seconds || 0) > 0) return 'L';
+                      if (Number(day?.early_seconds || 0) > 0) return 'E';
                       return 'P';
                     });
+
+                    const workingDayCount = visibleDates.length;
 
                     return (
                       <TableRow key={i}>
                         <TableCell>{displayStart + i}</TableCell>
                         <TableCell>{item.employee?.name}</TableCell>
-                        {dayValues.map((v: string, j: number) => {
-                          let colorClass = '';
-                          if (v === 'P') colorClass = 'text-emerald-600 ';
+                        {visibleDayValues.map((v: string, j: number) => {
+                          const meta = getDayMeta(visibleDates[j]);
+                          let colorClass = 'text-muted-foreground/60 ';
+                          if (v === 'H') colorClass = 'text-emerald-600 font-semibold ';
+                          else if (v === 'P*') colorClass = 'text-amber-500 ';
+                          else if (v === 'P') colorClass = 'text-emerald-600 ';
                           else if (v === 'A') colorClass = 'text-rose-600 ';
                           else if (v === 'L') colorClass = 'text-amber-500';
                           else if (v === 'E') colorClass = 'text-blue-500 ';
 
                           return (
                             <TableCell key={j} className={`text-center ${colorClass}`}>
-                              {v}
+                              <span title={meta?.holiday ? `${meta.holiday}` : undefined}>{v}</span>
                             </TableCell>
                           );
                         })}
 
-                        <TableCell>{dayValues.filter((v: string) => v !== 'A').length}</TableCell>
-                        <TableCell>{dayValues.filter((v: string) => v === 'A').length}</TableCell>
-                        <TableCell>{item.days.filter((d: any) => d.late_seconds > 0).length}</TableCell>
+                        <TableCell>{visibleDayValues.filter((v) => v !== 'A' && v !== 'O').length}</TableCell>
+                        <TableCell>{visibleDayValues.filter((v) => v === 'A' || v === 'O').length}</TableCell>
+                        <TableCell>{visibleDayValues.filter((v) => v === 'L').length}</TableCell>
                         <TableCell>
                           {item.days.reduce((s: number, d: any) => s + Number(d.worked_hours || 0), 0).toFixed(2)}
                         </TableCell>

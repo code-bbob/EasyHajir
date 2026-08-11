@@ -273,6 +273,41 @@ def _worked_minutes_from_events(events) -> int:
     return max(total_minutes, 0)
 
 
+def _live_worked_minutes(summary, break_sessions=None, now=None) -> int:
+    """Worked minutes as of ``now``.
+
+    If the employee is still clocked in today (has a check-in but no checkout yet),
+    compute the elapsed time live so dashboards reflect how much work has been done
+    so far instead of only showing the stored value (which is 0/stale until the day
+    is checked out). Otherwise return the stored summary value.
+    """
+    if summary is None:
+        return 0
+    stored = int(summary.worked_minutes or 0)
+    if summary.first_check_in is None or summary.last_check_out is not None:
+        return stored
+    if summary.attendance_date != timezone.localdate():
+        return stored
+
+    now = now or timezone.now()
+    end_time = summary.last_check_out or now
+    if end_time <= summary.first_check_in:
+        return 0
+
+    elapsed = (end_time - summary.first_check_in).total_seconds()
+    break_total = 0.0
+    for session in (break_sessions or []):
+        out = session.get('break_out')
+        inn = session.get('break_in')
+        if out is not None and inn is not None:
+            if inn > out:
+                break_total += (inn - out).total_seconds()
+        elif out is not None and now > out:
+            break_total += (now - out).total_seconds()
+
+    return max(int((elapsed - break_total) // 60), 0)
+
+
 def rebuild_daily_attendance_summary(employee: Employee, attendance_date) -> DailyAttendance:
     events = list(
         AttendanceEvent.objects.filter(employee=employee, event_time__date=attendance_date).order_by('event_time', 'id')
@@ -586,12 +621,81 @@ def build_dashboard_stats_fast(attendance_date=None, branch_id=None, department_
     }
 
 
+def get_top_contributors(attendance_date=None, branch_id=None, department_id=None, enterprise_id=None, limit=10):
+    """Return the top ``limit`` present employees by worked minutes.
+
+    Uses a single ordered query over DailyAttendance summaries so the ranking
+    loads quickly even for large enterprises (the old frontend path had to
+    fetch every employee row across all pages just to build this chart).
+
+    A small candidate pool is refined with live values for employees still
+    clocked in, so the ranking reflects time worked so far today rather than
+    only the stored (checkout-time) value.
+    """
+    attendance_date = attendance_date or timezone.localdate()
+    employees = get_filtered_employees_queryset(
+        branch_id=branch_id,
+        department_id=department_id,
+        enterprise_id=enterprise_id,
+    )
+    present_filter = (
+        Q(first_check_in__isnull=False)
+        | Q(last_check_out__isnull=False)
+        | Q(last_event_time__isnull=False)
+    )
+    pool_size = max(limit * 4, limit)
+    summaries = list(
+        DailyAttendance.objects.filter(
+            attendance_date=attendance_date,
+            employee_id__in=employees.values('id'),
+        )
+        .filter(present_filter)
+        .select_related('employee')
+        .order_by('-worked_minutes', 'employee_id')[:pool_size]
+    )
+    if not summaries:
+        return []
+
+    events_by_employee: dict[int, list[AttendanceEvent]] = {}
+    for event in AttendanceEvent.objects.filter(
+        employee_id__in=[summary.employee_id for summary in summaries],
+        event_time__date=attendance_date,
+    ).order_by('event_time', 'id'):
+        events_by_employee.setdefault(event.employee_id, []).append(event)
+
+    ranked = []
+    for summary in summaries:
+        break_sessions = _build_break_sessions(events_by_employee.get(summary.employee_id, []))
+        worked_minutes = _live_worked_minutes(summary, break_sessions)
+        ranked.append((worked_minutes, summary))
+
+    ranked.sort(key=lambda item: (item[0], item[1].employee_id), reverse=True)
+
+    result = []
+    for worked_minutes, summary in ranked[:limit]:
+        employee = summary.employee
+        result.append({
+            'employee': {
+                'id': employee.id,
+                'employee_code': employee.employee_code,
+                'name': employee.name,
+            } if employee else None,
+            'worked_minutes': worked_minutes,
+            'worked_hours': round(worked_minutes / 60, 2),
+        })
+    return result
+
+
 def _compute_late_arrival_seconds(summary: DailyAttendance) -> int:
     """Calculate seconds late for a given attendance summary.
     
     Returns 0 if employee arrived on time or early, otherwise returns seconds after scheduled arrival.
+    Non-working days (weekly offs and holidays) never count as late.
     """
     if not summary or not summary.first_check_in:
+        return 0
+    from .workcalendar import is_working_day
+    if not is_working_day(summary.employee, summary.attendance_date):
         return 0
 
     scheduled_arrival, _ = _schedule_datetimes(summary.employee, summary.attendance_date)
@@ -605,8 +709,12 @@ def _compute_early_departure_seconds(summary: DailyAttendance) -> int:
     """Calculate seconds early for a given attendance summary.
     
     Returns 0 if employee departed on time or late, otherwise returns seconds before scheduled departure.
+    Non-working days (weekly offs and holidays) never count as early departure.
     """
     if not summary or not summary.last_check_out:
+        return 0
+    from .workcalendar import is_working_day
+    if not is_working_day(summary.employee, summary.attendance_date):
         return 0
 
     _, scheduled_departure = _schedule_datetimes(summary.employee, summary.attendance_date)

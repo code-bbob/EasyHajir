@@ -450,6 +450,26 @@ function AttendanceContent() {
               />
             )}
 
+            {data?.day_info && !data.day_info.is_working_day && (
+              <div
+                className={`flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2.5 text-sm ${
+                  data.day_info.holiday
+                    ? 'border-emerald-300/50 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                    : 'border-border bg-muted/40 text-muted-foreground'
+                }`}
+              >
+                {data.day_info.holiday ? (
+                  <>
+                    <span className="font-semibold">Holiday:</span>
+                    <span>{data.day_info.holiday}</span>
+                    <span className="text-xs">— non-working day. Work today is paid as overtime.</span>
+                  </>
+                ) : (
+                  <span>Weekly off — non-working day. Work today is paid as overtime.</span>
+                )}
+              </div>
+            )}
+
           </div>
 
           <Card className="shadow-sm border-border/50">

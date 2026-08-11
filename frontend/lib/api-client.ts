@@ -144,6 +144,10 @@ export interface AttendanceRow {
 export interface DashboardData {
   attendance_rows: AttendanceRow[];
   attendance_date: string;
+  day_info?: {
+    is_working_day: boolean;
+    holiday?: string | null;
+  };
   stats: {
     total_employees: number;
     present_today: number;
@@ -282,12 +286,40 @@ export interface LateArrivalsData {
   late_arrivals: LateArrivalItem[];
   count: number;
   attendance_date: string;
+  pagination?: {
+    next?: string | null;
+    previous?: string | null;
+    page?: number;
+    page_size?: number;
+  };
 }
 
 export interface EarlyDeparturesData {
   early_departures: EarlyDepartureItem[];
   count: number;
   attendance_date: string;
+  pagination?: {
+    next?: string | null;
+    previous?: string | null;
+    page?: number;
+    page_size?: number;
+  };
+}
+
+export interface TopContributor {
+  employee: {
+    id: number;
+    employee_code: string;
+    name: string;
+  } | null;
+  worked_minutes: number;
+  worked_hours: number;
+}
+
+export interface TopContributorsData {
+  top_contributors: TopContributor[];
+  attendance_date: string;
+  limit: number;
 }
 
 export interface EnterpriseHierarchyItem {
@@ -423,6 +455,16 @@ class ApiClient {
       const queryString = params.toString();
       console.debug('[api-client] getEarlyDepartures', { branchId, departmentId, attendanceDate, dateFormat, queryString });
       return this.request<EarlyDeparturesData>(`/attendance/api/dashboard/early-departures/${queryString ? `?${queryString}` : ''}`);
+    },
+    getTopContributors: (branchId?: number | null, departmentId?: number | null, dateFormat?: 'ad' | 'bs', limit?: number, attendanceDate?: string | null) => {
+      const params = new URLSearchParams();
+      if (branchId) params.append('branch_id', branchId.toString());
+      if (departmentId) params.append('department_id', departmentId.toString());
+      if (dateFormat) params.append('date_format', dateFormat);
+      if (limit) params.append('limit', String(limit));
+      if (attendanceDate) params.append('attendance_date', attendanceDate);
+      const queryString = params.toString();
+      return this.request<TopContributorsData>(`/attendance/api/dashboard/top-contributors/${queryString ? `?${queryString}` : ''}`);
     },
     // Monthly attendance summary endpoints (server supports month or arbitrary date ranges)
     getMonthlySummary: (options: {
@@ -591,6 +633,35 @@ class ApiClient {
       this.request<any>(`/enterprise/api/departments/${departmentId}/`, {
         method: 'DELETE',
       }),
+
+    holidays: {
+      list: () =>
+        this.request<any>('/enterprise/api/holidays/'),
+      create: (data: { name: string; date: string; holiday_type?: string; repeats_yearly?: boolean }) =>
+        this.request<any>('/enterprise/api/holidays/', {
+          method: 'POST',
+          body: JSON.stringify(data),
+        }),
+      update: (holidayId: number, data: Record<string, any>) =>
+        this.request<any>(`/enterprise/api/holidays/${holidayId}/`, {
+          method: 'PUT',
+          body: JSON.stringify(data),
+        }),
+      delete: (holidayId: number) =>
+        this.request<any>(`/enterprise/api/holidays/${holidayId}/`, {
+          method: 'DELETE',
+        }),
+    },
+
+    workingDays: {
+      get: () =>
+        this.request<any>('/enterprise/api/working-days/'),
+      update: (data: { working_days: number[]; department_id?: number | null }) =>
+        this.request<any>('/enterprise/api/working-days/', {
+          method: 'POST',
+          body: JSON.stringify(data),
+        }),
+    },
   };
 
   // Employee management endpoints

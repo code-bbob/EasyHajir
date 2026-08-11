@@ -31,6 +31,8 @@ from .services import (
     resolve_employee,
     get_late_arrivals,
     get_early_departures,
+    get_top_contributors,
+    _live_worked_minutes,
 )
 from .serializers import DailyAttendanceSerializer
 from .models import DailyAttendance, AttendanceEvent
@@ -44,9 +46,9 @@ logger = logging.getLogger(__name__)
 
 
 class DefaultPagination(PageNumberPagination):
-    page_size = 30
+    page_size = 50
     page_size_query_param = None
-    max_page_size = 30
+    max_page_size = 50
 
 
 def _resolve_user_enterprise(user):
@@ -157,7 +159,7 @@ def _serialize_attendance_row(row):
         ],
         'ot_in': _dt_iso(row.get('ot_in')),
         'ot_out': _dt_iso(row.get('ot_out')),
-        'worked_minutes': int(row.get('worked_minutes') or 0),
+        'worked_minutes': _live_worked_minutes(summary, row.get('break_sessions')),
         'summary': summary_data,
         'late_seconds': int(summary_data.get('late_seconds') or 0) if isinstance(summary_data, dict) else 0,
         'early_seconds': int(summary_data.get('early_seconds') or 0) if isinstance(summary_data, dict) else 0,
@@ -165,6 +167,17 @@ def _serialize_attendance_row(row):
         'early_duration': summary_data.get('early_duration') if isinstance(summary_data, dict) else None,
         'scheduled_arrival': summary_data.get('scheduled_arrival') if isinstance(summary_data, dict) else None,
         'scheduled_departure': summary_data.get('scheduled_departure') if isinstance(summary_data, dict) else None,
+    }
+
+
+def _day_info_for_enterprise(enterprise, a_date):
+    """Return working-day classification for a single date at enterprise level."""
+    from .workcalendar import is_working_day_for_enterprise, holiday_for
+
+    holiday = holiday_for(enterprise, a_date) if enterprise is not None else None
+    return {
+        'is_working_day': is_working_day_for_enterprise(enterprise, a_date),
+        'holiday': holiday.name if holiday else None,
     }
 
 
@@ -207,11 +220,13 @@ class DashboardAPIView(APIView):
             attendance_date=timezone.localdate(),
         )
         serialized_rows = [_serialize_attendance_row(row) for row in page_rows]
+        day_info = _day_info_for_enterprise(enterprise, timezone.localdate())
         return Response({
             'attendance_rows': serialized_rows,
             'attendance_date': str(timezone.localdate()),
             'attendance_date_ad': _format_ad_bs(timezone.localdate())[0],
             'attendance_date_bs': _format_ad_bs(timezone.localdate())[1],
+            'day_info': day_info,
             'stats': build_dashboard_stats_fast(
                 attendance_date=timezone.localdate(),
                 branch_id=branch_id,
@@ -268,12 +283,14 @@ class AttendanceRowsAPIView(APIView):
             attendance_date=attendance_date,
         )
         serialized_rows = [_serialize_attendance_row(row) for row in page_rows]
+        day_info = _day_info_for_enterprise(enterprise, attendance_date)
 
         return Response({
             'attendance_rows': serialized_rows,
             'attendance_date': str(attendance_date),
             'attendance_date_ad': _format_ad_bs(attendance_date)[0],
             'attendance_date_bs': _format_ad_bs(attendance_date)[1],
+            'day_info': day_info,
             'count': paginator.page.paginator.count,
             'pagination': {
                 'next': paginator.get_next_link(),
@@ -322,6 +339,60 @@ class DashboardStatsAPIView(APIView):
             'attendance_date_ad': _format_ad_bs(attendance_date)[0],
             'attendance_date_bs': _format_ad_bs(attendance_date)[1],
             'stats': stats,
+        })
+
+
+class TopContributorsAPIView(APIView):
+    """Top present employees by worked minutes for the Top Contributions chart.
+
+    Query params:
+    - limit: max rows to return (default 10, capped at 25)
+    - attendance_date: Date to check (default today)
+    - branch_id: Filter by branch ID (optional)
+    - department_id: Filter by department ID (optional)
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise found for this user'}, status=403)
+
+        date_format = request.query_params.get('dateFormat') or request.query_params.get('date_format')
+        attendance_date = _parse_date_param(request.query_params.get('attendance_date'), date_format=date_format)
+
+        branch_id = _parse_optional_int(request.query_params.get('branch_id'))
+        department_id = _parse_optional_int(request.query_params.get('department_id'))
+
+        if request.query_params.get('branch_id') and branch_id is None:
+            return Response({'error': 'Invalid branch_id'}, status=400)
+        if request.query_params.get('department_id') and department_id is None:
+            return Response({'error': 'Invalid department_id'}, status=400)
+        if branch_id and not Branch.objects.filter(id=branch_id, enterprise=enterprise).exists():
+            return Response({'error': 'Branch not found for your enterprise'}, status=404)
+        if department_id and not Department.objects.filter(id=department_id, enterprise=enterprise).exists():
+            return Response({'error': 'Department not found for your enterprise'}, status=404)
+
+        try:
+            limit = min(max(int(request.query_params.get('limit', 10)), 1), 25)
+        except (TypeError, ValueError):
+            limit = 10
+
+        top_contributors = get_top_contributors(
+            attendance_date=attendance_date,
+            branch_id=branch_id,
+            department_id=department_id,
+            enterprise_id=enterprise.id,
+            limit=limit,
+        )
+
+        resolved_date = attendance_date or timezone.localdate()
+        return Response({
+            'top_contributors': top_contributors,
+            'attendance_date': str(resolved_date),
+            'attendance_date_ad': _format_ad_bs(resolved_date)[0],
+            'attendance_date_bs': _format_ad_bs(resolved_date)[1],
+            'limit': limit,
         })
 
 
@@ -1153,10 +1224,42 @@ class MonthlySummaryAPIView(APIView):
 
         result = []
         total_days = (end - start).days + 1
+        from .workcalendar import is_working_day, holiday_between
+
+        holiday_list = holiday_between(enterprise, start, end)
+        holiday_dates = {h['date']: h['name'] for h in holiday_list}
+        days = []
+        current_day = start
+        while current_day <= end:
+            days.append(current_day)
+            current_day += timedelta(days=1)
+
         for emp in employees.order_by('name', 'employee_code'):
             records = by_emp.get(emp.id, [])
-            present_days = sum(1 for r in records if bool(r.present))
+            records_by_date = {str(r.attendance_date): r for r in records}
+            present_days = 0
+            present_working_days = 0
+            off_day_worked_minutes = 0
+            working_day_count = 0
+            holiday_count = 0
+            weekly_off_count = 0
+            for day in days:
+                record = records_by_date.get(str(day))
+                is_wd = is_working_day(emp, day)
+                if is_wd:
+                    working_day_count += 1
+                    if bool(record and record.present):
+                        present_days += 1
+                        present_working_days += 1
+                else:
+                    if day in holiday_dates:
+                        holiday_count += 1
+                    else:
+                        weekly_off_count += 1
+                    if record:
+                        off_day_worked_minutes += int(record.worked_minutes or 0)
             absent_days = total_days - present_days
+            absent_working_days = working_day_count - present_working_days
             late_days = sum(1 for r in records if DailyAttendanceSerializer(r).data.get('late_seconds', 0) > 0)
             worked_minutes = sum(int(r.worked_minutes or 0) for r in records)
 
@@ -1169,6 +1272,13 @@ class MonthlySummaryAPIView(APIView):
                 'total_days': total_days,
                 'present_days': present_days,
                 'absent_days': absent_days,
+                'working_days': working_day_count,
+                'present_working_days': present_working_days,
+                'absent_working_days': absent_working_days,
+                'holidays': holiday_count,
+                'weekly_offs': weekly_off_count,
+                'overtime_minutes': off_day_worked_minutes,
+                'overtime_hours': round(off_day_worked_minutes / 60, 2),
                 'late_days': late_days,
                 'worked_minutes': worked_minutes,
                 'worked_hours': round(worked_minutes / 60, 2),
@@ -1185,6 +1295,12 @@ class MonthlySummaryAPIView(APIView):
             'end_date_ad': _format_ad_bs(end)[0],
             'end_date_bs': _format_ad_bs(end)[1],
             'requested_date_format': meta.get('requested_date_format'),
+            'calendar': {
+                'holidays': [
+                    {'name': h['name'], 'date': str(h['date'])}
+                    for h in holiday_list
+                ],
+            },
             'summary': page,
             'count': paginator.page.paginator.count,
             'pagination': {
@@ -1273,6 +1389,10 @@ class MonthlySummaryDetailedAPIView(APIView):
         while current_day <= end:
             days.append(current_day)
             current_day += timedelta(days=1)
+        from .workcalendar import is_working_day, holiday_between
+
+        holiday_list = holiday_between(enterprise, start, end)
+        holiday_dates = {h['date']: h['name'] for h in holiday_list}
         rows = []
         for emp in employees.order_by('name', 'employee_code'):
             emp_days = by_emp.get(emp.id, {})
@@ -1280,6 +1400,8 @@ class MonthlySummaryDetailedAPIView(APIView):
             day_entries = []
             for day_value in days:
                 entry = emp_days.get(str(day_value))
+                day_holiday = holiday_dates.get(day_value)
+                day_is_working = is_working_day(emp, day_value)
                 day_events = events_by_emp_date.get(emp.id, {}).get(str(day_value), [])
                 break_sessions = []
                 current_break_out = None
@@ -1304,6 +1426,8 @@ class MonthlySummaryDetailedAPIView(APIView):
                 if entry:
                     day_entries.append({
                         **entry,
+                        'is_working_day': day_is_working,
+                        'holiday': day_holiday,
                         'break_out': _dt_iso(first_break_out),
                         'break_in': _dt_iso(last_break_in),
                         'break_sessions': [
@@ -1321,6 +1445,8 @@ class MonthlySummaryDetailedAPIView(APIView):
                         'attendance_date_ad': ad,
                         'attendance_date_bs': bs,
                         'present': False,
+                        'is_working_day': day_is_working,
+                        'holiday': day_holiday,
                         'break_out': _dt_iso(first_break_out),
                         'break_in': _dt_iso(last_break_in),
                         'break_sessions': [
@@ -1348,6 +1474,12 @@ class MonthlySummaryDetailedAPIView(APIView):
             'end_date_ad': _format_ad_bs(end)[0],
             'end_date_bs': _format_ad_bs(end)[1],
             'requested_date_format': meta.get('requested_date_format'),
+            'calendar': {
+                'holidays': [
+                    {'name': h['name'], 'date': str(h['date'])}
+                    for h in holiday_list
+                ],
+            },
             'days_in_range': len(days),
             'rows': page,
             'count': paginator.page.paginator.count,

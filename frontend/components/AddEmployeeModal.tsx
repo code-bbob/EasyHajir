@@ -24,6 +24,9 @@ interface FormState {
   branch_id: string;
   department_id: string;
   device_id: string;
+  is_hourly: string;
+  hourly_rate: string;
+  overtime_rate: string;
 }
 
 interface BiometricDeviceOption {
@@ -49,6 +52,9 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
     branch_id: '',
     department_id: '',
     device_id: '',
+    is_hourly: 'false',
+    hourly_rate: '',
+    overtime_rate: '',
   });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -120,6 +126,11 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
       if (formData.arrival_time) payload.append('arrival_time', formData.arrival_time);
       if (formData.departure_time) payload.append('departure_time', formData.departure_time);
       if (formData.department_id) payload.append('department_id', formData.department_id);
+      payload.append('is_hourly', formData.is_hourly);
+      if (formData.is_hourly === 'true' && formData.hourly_rate) {
+        payload.append('hourly_rate', formData.hourly_rate);
+        if (formData.overtime_rate) payload.append('overtime_rate', formData.overtime_rate);
+      }
       if (avatarFile) payload.append('avatar', avatarFile);
 
       const response = await apiClient.employees.create(payload);
@@ -147,6 +158,9 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
         branch_id: '',
         department_id: '',
         device_id: '',
+        is_hourly: 'false',
+        hourly_rate: '',
+        overtime_rate: '',
       });
       setAvatarFile(null);
       onSuccess();
@@ -259,6 +273,59 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
                   onChange={(e) => setAvatarFile(e.target.files?.[0] || null)}
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Pay Rate</CardTitle>
+              <CardDescription>
+                Hourly employees are paid their hourly rate; off-days and holidays are paid at the overtime rate.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={formData.is_hourly === 'true'}
+                    onChange={(e) => setFormData((current) => ({
+                      ...current,
+                      is_hourly: e.target.checked ? 'true' : 'false',
+                      ...(e.target.checked ? {} : { hourly_rate: '', overtime_rate: '' }),
+                    }))}
+                    className="size-4"
+                  />
+                  This employee is paid by the hour
+                </label>
+              </div>
+              {formData.is_hourly === 'true' && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="text-sm font-medium">Hourly Rate *</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={formData.hourly_rate}
+                      onChange={(e) => setFormData({ ...formData, hourly_rate: e.target.value })}
+                      placeholder="e.g. 150"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Overtime Rate (per hour)</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={formData.overtime_rate}
+                      onChange={(e) => setFormData({ ...formData, overtime_rate: e.target.value })}
+                      placeholder="Defaults to hourly rate"
+                    />
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 

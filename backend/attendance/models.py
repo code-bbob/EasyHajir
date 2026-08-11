@@ -91,3 +91,39 @@ class DailyAttendance(models.Model):
     @property
     def worked_duration(self) -> timedelta:
         return timedelta(minutes=self.worked_minutes)
+
+
+class Holiday(models.Model):
+    HOLIDAY_TYPES = [
+        ('public', 'Public'),
+        ('company', 'Company'),
+        ('optional', 'Optional'),
+    ]
+
+    enterprise = models.ForeignKey(
+        'enterprise.Enterprise',
+        on_delete=models.CASCADE,
+        related_name='holidays',
+    )
+    name = models.CharField(max_length=255)
+    date = models.DateField(db_index=True)
+    attendance_date_bs = models.DateField(blank=True, null=True, db_index=True)
+    holiday_type = models.CharField(max_length=16, choices=HOLIDAY_TYPES, default='public')
+    repeats_yearly = models.BooleanField(
+        default=False,
+        help_text='Repeats every year on the same month/day (e.g. Dashain).',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date']
+
+    def __str__(self) -> str:
+        return f'{self.name} - {self.date}'
+
+    def save(self, *args, **kwargs):
+        if self.date and not self.attendance_date_bs:
+            from datetime import date as _date
+            y, m, d = ad_to_bs(self.date)
+            self.attendance_date_bs = _date(int(y), int(m), int(d))
+        super().save(*args, **kwargs)

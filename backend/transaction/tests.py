@@ -170,6 +170,74 @@ class EmployeeTransactionPostingTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    def test_working_on_holiday_posts_overtime_rate(self):
+        from attendance.models import Holiday
+
+        base = self._base_time()
+        Holiday.objects.create(enterprise=self.enterprise, name='Dashain', date=base.date())
+        self.employee.overtime_rate = 150.0
+        self.employee.save()
+
+        record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
+        record_device_event(self.employee, AttendanceEvent.CHECK_OUT, base + timezone.timedelta(hours=8))
+
+        txn = EmployeeTransaction.objects.get(employee=self.employee, date=base.date())
+        self.assertEqual(txn.amount, 1200.0)
+        self.assertIn('Overtime', txn.desc)
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.due, 1200.0)
+
+    def test_working_on_weekly_off_posts_overtime_rate(self):
+        base = self._base_time()
+        off_day = base.date().weekday()
+        self.department.working_days = [d for d in range(7) if d != off_day]
+        self.department.save()
+        self.employee.overtime_rate = 150.0
+        self.employee.save()
+
+        record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
+        record_device_event(self.employee, AttendanceEvent.CHECK_OUT, base + timezone.timedelta(hours=8))
+
+        txn = EmployeeTransaction.objects.get(employee=self.employee, date=base.date())
+        self.assertEqual(txn.amount, 1200.0)
+
+    def test_overtime_falls_back_to_hourly_rate_when_unset(self):
+        from attendance.models import Holiday
+
+        base = self._base_time()
+        Holiday.objects.create(enterprise=self.enterprise, name='Dashain', date=base.date())
+        self.assertIsNone(self.employee.overtime_rate)
+
+        record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
+        record_device_event(self.employee, AttendanceEvent.CHECK_OUT, base + timezone.timedelta(hours=8))
+
+        txn = EmployeeTransaction.objects.get(employee=self.employee, date=base.date())
+        self.assertEqual(txn.amount, 800.0)
+
+    def test_unworked_holiday_creates_no_transaction(self):
+        from attendance.models import Holiday
+
+        base = self._base_time()
+        Holiday.objects.create(enterprise=self.enterprise, name='Dashain', date=base.date())
+        record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
+        self.assertFalse(EmployeeTransaction.objects.filter(employee=self.employee, date=base.date()).exists())
+
+    def test_department_working_days_override_enterprise_default(self):
+        base = self._base_time()
+        wd = base.date().weekday()
+        self.enterprise.working_days = [wd]
+        self.enterprise.save()
+        self.department.working_days = [d for d in range(7) if d != wd]
+        self.department.save()
+
+        self.employee.overtime_rate = 150.0
+        self.employee.save()
+        record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
+        record_device_event(self.employee, AttendanceEvent.CHECK_OUT, base + timezone.timedelta(hours=4))
+
+        txn = EmployeeTransaction.objects.get(employee=self.employee, date=base.date())
+        self.assertEqual(txn.amount, 600.0)
+
 
 class EmployeeTransactionListAPITests(TestCase):
     def setUp(self):

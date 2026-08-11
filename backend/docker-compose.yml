@@ -17,11 +17,17 @@ services:
       LETSENCRYPT_EMAIL: bibhab.dev@gmail.com
 
       # Database Connection
-      DB_HOST: 192.168.1.155
-      DB_PORT: 5432
-      DB_NAME: ${POSTGRES_DB}
-      DB_USER: ${POSTGRES_USER}
-      DB_PASS: ${POSTGRES_PASSWORD}
+      # PostgreSQL is running on the host laptop
+      POSTGRES_HOST: host.docker.internal
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # Allows the container to resolve host.docker.internal
+    # to the host machine
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
     ports:
       - "8081:8000"

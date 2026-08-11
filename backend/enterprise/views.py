@@ -67,11 +67,28 @@ class EnterpriseUpdatePreferenceAPIView(APIView):
             return Response({'error': 'Not authorized to update this enterprise'}, status=HTTP_403_FORBIDDEN)
 
         date_format_preference = request.data.get('date_format_preference')
-        if date_format_preference not in ('ad', 'bs'):
+        if date_format_preference is not None and date_format_preference not in ('ad', 'bs'):
             return Response({'error': 'Invalid date_format_preference. Must be "ad" or "bs"'}, status=HTTP_400_BAD_REQUEST)
 
-        enterprise.date_format_preference = date_format_preference
-        enterprise.save(update_fields=['date_format_preference'])
+        if date_format_preference is not None:
+            enterprise.date_format_preference = date_format_preference
+
+        if 'working_days' in request.data:
+            working_days = request.data.get('working_days')
+            if working_days in (None, ''):
+                enterprise.working_days = None
+            else:
+                if not isinstance(working_days, (list, tuple)):
+                    return Response({'error': 'working_days must be a list of weekday ints (Mon=0..Sun=6)'}, status=HTTP_400_BAD_REQUEST)
+                try:
+                    parsed_days = [int(day) for day in working_days]
+                except (TypeError, ValueError):
+                    return Response({'error': 'working_days must be a list of weekday ints (Mon=0..Sun=6)'}, status=HTTP_400_BAD_REQUEST)
+                if not all(0 <= day <= 6 for day in parsed_days):
+                    return Response({'error': 'working_days entries must be between 0 and 6'}, status=HTTP_400_BAD_REQUEST)
+                enterprise.working_days = sorted(parsed_days)
+
+        enterprise.save(update_fields=['date_format_preference', 'working_days'])
 
         from .serializers import EnterpriseDetailSerializer
         serializer = EnterpriseDetailSerializer(enterprise)
@@ -198,6 +215,7 @@ class EmployeeDetailAPIView(APIView):
         is_active = request.data.get('is_active')
         is_hourly = request.data.get('is_hourly')
         hourly_rate = request.data.get('hourly_rate')
+        overtime_rate = request.data.get('overtime_rate')
 
         branch = employee.branch
         department = employee.department
@@ -263,6 +281,18 @@ class EmployeeDetailAPIView(APIView):
                 if parsed_rate < 0:
                     return Response({'error': 'hourly_rate cannot be negative'}, status=HTTP_400_BAD_REQUEST)
                 employee.hourly_rate = parsed_rate
+
+        if overtime_rate is not None:
+            if overtime_rate in ('', None, False):
+                employee.overtime_rate = None
+            else:
+                try:
+                    parsed_rate = float(overtime_rate)
+                except (TypeError, ValueError):
+                    return Response({'error': 'Invalid overtime_rate. Expected a number'}, status=HTTP_400_BAD_REQUEST)
+                if parsed_rate < 0:
+                    return Response({'error': 'overtime_rate cannot be negative'}, status=HTTP_400_BAD_REQUEST)
+                employee.overtime_rate = parsed_rate
 
         if arrival_time is not None:
             if arrival_time in ('', None, False):
@@ -370,6 +400,21 @@ class DepartmentDetailAPIView(APIView):
                 department.departure_time = datetime.strptime(departure_time, '%H:%M').time()
             except Exception:
                 return Response({'error': 'Invalid departure_time format. Expected HH:MM'}, status=HTTP_400_BAD_REQUEST)
+
+        if 'working_days' in request.data:
+            working_days = request.data.get('working_days')
+            if working_days in (None, ''):
+                department.working_days = None
+            else:
+                if not isinstance(working_days, (list, tuple)):
+                    return Response({'error': 'working_days must be a list of weekday ints (Mon=0..Sun=6)'}, status=HTTP_400_BAD_REQUEST)
+                try:
+                    parsed_days = [int(day) for day in working_days]
+                except (TypeError, ValueError):
+                    return Response({'error': 'working_days must be a list of weekday ints (Mon=0..Sun=6)'}, status=HTTP_400_BAD_REQUEST)
+                if not all(0 <= day <= 6 for day in parsed_days):
+                    return Response({'error': 'working_days entries must be between 0 and 6'}, status=HTTP_400_BAD_REQUEST)
+                department.working_days = sorted(parsed_days)
 
         department.save()
         serializer = DepartmentSerializer(department)

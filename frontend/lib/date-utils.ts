@@ -1,106 +1,30 @@
 /**
- * Date utilities for AD (Gregorian) and BS (Nepali) calendar conversions
- * Mirrors the backend date conversion logic
+ * Date utilities for AD (Gregorian) and BS (Nepali) calendar conversions.
+ *
+ * Conversion delegates to `bs-ad-calendar-react` (which wraps
+ * `nepali-datetime`) so every page shares the exact same authoritative
+ * AD<->BS mapping used by the BS calendar picker and the monthly
+ * attendance reports.
  */
 
-// Nepali month days lookup table
-const NEPALI_MONTH_DAYS: Record<number, number[]> = {
-  2000: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
-  2001: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
-  2002: [31, 31, 32, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2003: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2004: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2005: [31, 32, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2006: [31, 32, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2007: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-  2008: [31, 31, 32, 32, 31, 31, 29, 30, 29, 30, 30, 31],
-  2009: [31, 31, 32, 32, 31, 30, 30, 29, 29, 30, 30, 31],
-  2010: [31, 31, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2011: [31, 31, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2012: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2013: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2014: [31, 32, 31, 32, 31, 31, 29, 30, 29, 30, 30, 31],
-  2015: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-  2016: [31, 32, 32, 31, 31, 30, 30, 29, 29, 30, 30, 31],
-  2017: [31, 31, 32, 32, 31, 30, 30, 29, 29, 30, 30, 31],
-  2018: [31, 31, 32, 32, 31, 31, 29, 30, 29, 30, 30, 31],
-  2019: [31, 31, 32, 31, 32, 31, 29, 30, 29, 30, 30, 31],
-  2020: [31, 32, 31, 32, 31, 30, 30, 29, 29, 30, 30, 31],
-  2021: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2022: [31, 32, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2023: [31, 32, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2024: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-  2025: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-  2026: [31, 31, 32, 32, 31, 30, 30, 29, 29, 30, 30, 31],
-  2027: [31, 31, 32, 32, 31, 31, 29, 30, 29, 30, 30, 31],
-  2028: [31, 31, 32, 31, 32, 31, 29, 30, 29, 30, 30, 31],
-  2029: [31, 32, 31, 32, 31, 30, 30, 29, 29, 30, 30, 31],
-  2030: [31, 32, 31, 32, 31, 30, 30, 29, 30, 29, 30, 31],
-  2031: [31, 32, 32, 31, 31, 30, 30, 29, 30, 29, 30, 31],
-  2032: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-  2033: [31, 32, 32, 31, 31, 31, 29, 30, 29, 30, 30, 31],
-};
-
-const NEPALI_EPOCH_AD = new Date(1943, 3, 14); // April 14, 1943
+import { createDateOutput, getDaysInMonth, getTodayDate } from 'bs-ad-calendar-react';
+import { NEPALI_MONTHS } from 'bs-ad-calendar-react';
 
 export function getNepaliMonthDays(year: number, month: number): number {
-  if (NEPALI_MONTH_DAYS[year]) {
-    return NEPALI_MONTH_DAYS[year][month - 1] || 30;
-  }
-  return 30; // Fallback
+  // getDaysInMonth expects a 0-based month.
+  return getDaysInMonth('BS', year, month - 1);
 }
 
 export function adToBS(date: Date): { year: number; month: number; day: number } {
-  const deltaMs = date.getTime() - NEPALI_EPOCH_AD.getTime();
-  const deltaDays = Math.floor(deltaMs / (1000 * 60 * 60 * 24));
-
-  let nepaliYear = 2000;
-  let nepaliMonth = 1;
-  let nepaliDay = 1;
-
-  let daysToAdd = deltaDays;
-
-  while (daysToAdd > 0) {
-    const daysInMonth = getNepaliMonthDays(nepaliYear, nepaliMonth);
-    const daysLeftInMonth = daysInMonth - nepaliDay + 1;
-
-    if (daysToAdd >= daysLeftInMonth) {
-      daysToAdd -= daysLeftInMonth;
-      nepaliDay = 1;
-      nepaliMonth += 1;
-
-      if (nepaliMonth > 12) {
-        nepaliMonth = 1;
-        nepaliYear += 1;
-      }
-    } else {
-      nepaliDay += daysToAdd;
-      daysToAdd = 0;
-    }
-  }
-
-  return { year: nepaliYear, month: nepaliMonth, day: nepaliDay };
+  const out = createDateOutput('AD', date.getFullYear(), date.getMonth(), date.getDate(), NEPALI_MONTHS);
+  const [year, month, day] = out.bs.split('-').map((part) => Number(part));
+  return { year, month, day };
 }
 
 export function bsToAD(year: number, month: number, day: number): Date {
-  let days = 0;
-
-  // Add days for complete years
-  for (let y = 2000; y < year; y++) {
-    for (let m = 1; m <= 12; m++) {
-      days += getNepaliMonthDays(y, m);
-    }
-  }
-
-  // Add days for complete months in current year
-  for (let m = 1; m < month; m++) {
-    days += getNepaliMonthDays(year, m);
-  }
-
-  // Add days in current month
-  days += day - 1;
-
-  return new Date(NEPALI_EPOCH_AD.getTime() + days * 24 * 60 * 60 * 1000);
+  const out = createDateOutput('BS', year, month - 1, day, NEPALI_MONTHS);
+  const [adYear, adMonth, adDay] = out.ad.split('-').map((part) => Number(part));
+  return new Date(adYear, adMonth - 1, adDay);
 }
 
 export function formatADDate(date: Date, format: string = 'YYYY-MM-DD'): string {
@@ -179,4 +103,38 @@ export function getTodayDates(): { ad: string; bs: string } {
   const bsData = adToBS(today);
   const bsStr = formatBSDate(bsData.year, bsData.month, bsData.day, 'YYYY-MM-DD');
   return { ad: adStr, bs: bsStr };
+}
+
+/**
+ * Get the current date in BS format via the shared calendar library
+ * (same source the attendance reports and the BS picker use).
+ */
+export function getTodayInFormat(format: 'ad' | 'bs'): string {
+  if (format === 'bs') {
+    const today = getTodayDate('BS');
+    return `${today.year}-${String(today.month + 1).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
+  }
+  return getTodayDates().ad;
+}
+
+/**
+ * Month-to-date range bounds (first day of the current month through today)
+ * expressed in the requested calendar format:
+ *  - 'ad': first day of the Gregorian month
+ *  - 'bs': first day of the Nepali month
+ */
+export function getMonthToDateBounds(format: 'ad' | 'bs'): { startDate: string; endDate: string } {
+  if (format === 'bs') {
+    const today = new Date();
+    const bsData = adToBS(today);
+    return {
+      startDate: formatBSDate(bsData.year, bsData.month, 1, 'YYYY-MM-DD'),
+      endDate: formatBSDate(bsData.year, bsData.month, bsData.day, 'YYYY-MM-DD'),
+    };
+  }
+  const now = new Date();
+  return {
+    startDate: formatADDate(new Date(now.getFullYear(), now.getMonth(), 1), 'YYYY-MM-DD'),
+    endDate: formatADDate(now, 'YYYY-MM-DD'),
+  };
 }

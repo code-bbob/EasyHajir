@@ -2,7 +2,7 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { ArrowLeft, Calendar, Clock, CheckCircle2, XCircle, AlertCircle, Wallet, Plus, Trash2, Loader } from 'lucide-react';
+import { ArrowLeft, Calendar, CalendarCheck, Clock, CheckCircle2, XCircle, AlertCircle, Wallet, Plus, Trash2, Loader } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 // import { getDateFormatPreference } from '@/hooks/use-date-format';
+import { useDateFormatPreference, getDateFormatPreference } from '@/hooks/use-date-format';
+import { getMonthToDateBounds } from '@/lib/date-utils';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { TransactionFormDialog } from '@/components/TransactionFormDialog';
 import { buildCsv, downloadCsv } from '@/lib/report-export';
@@ -57,6 +59,8 @@ interface AttendanceDayReport {
   attendance_date_ad?: string;
   attendance_date_bs?: string;
   present?: boolean;
+  is_working_day?: boolean;
+  holiday?: string | null;
   first_check_in?: string | null;
   last_check_out?: string | null;
   break_in?: string | null;
@@ -108,18 +112,6 @@ interface TransactionStatement {
   count?: number;
 }
 
-function getCurrentMonthBounds() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 2);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  console.log(start.toISOString().slice(0, 10))
-  console.log(end.toISOString().slice(0, 10))
-  return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
-  };
-}
-
 function formatDateLabel(day: AttendanceDayReport, dateFormat: 'ad' | 'bs') {
   if (dateFormat === 'bs') {
     return day.attendance_date_bs || day.attendance_date || '-';
@@ -164,8 +156,10 @@ export default function StaffDetailPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const staffId = Number(params.id);
-  const monthBounds = useMemo(() => getCurrentMonthBounds(), []);
-  const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>(() => 'ad');
+  const { dateFormat: prefDateFormat, loading: datePrefLoading } = useDateFormatPreference();
+  const initialFormat = useMemo(() => getDateFormatPreference(), []);
+  const initialBounds = useMemo(() => getMonthToDateBounds(initialFormat), [initialFormat]);
+  const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>(initialFormat);
   const editRequested = searchParams.get('edit') === '1';
   const [activeTab, setActiveTab] = useState<'attendance' | 'statement'>('attendance');
 
@@ -185,8 +179,10 @@ export default function StaffDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [attendanceError, setAttendanceError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [reportStartDate, setReportStartDate] = useState(monthBounds.startDate);
-  const [reportEndDate, setReportEndDate] = useState(monthBounds.endDate);
+  const [reportStartDate, setReportStartDate] = useState(initialBounds.startDate);
+  const [reportEndDate, setReportEndDate] = useState(initialBounds.endDate);
+  const [rangeInitialized, setRangeInitialized] = useState(false);
+  const [showWorkingOnly, setShowWorkingOnly] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
     employee_code: '',
@@ -200,11 +196,16 @@ export default function StaffDetailPage() {
   });
 
   const employeeDays = attendanceReport?.rows?.[0]?.days || [];
-  const presentDays = employeeDays.filter((day) => Boolean(day?.present)).length;
-  const absentDays = employeeDays.length - presentDays;
-  const lateDays = employeeDays.filter((day) => Number(day?.late_seconds || 0) > 0).length;
-  const earlyDays = employeeDays.filter((day) => Number(day?.early_seconds || 0) > 0).length;
-  const workedHours = employeeDays.reduce((sum, day) => sum + Number(day?.worked_hours || 0), 0).toFixed(2);
+  const visibleEmployeeDays = showWorkingOnly
+    ? employeeDays.filter((day) => Boolean(day?.is_working_day))
+    : employeeDays;
+  const totalDays = visibleEmployeeDays.length;
+  const workingDays = visibleEmployeeDays.filter((day) => Boolean(day?.is_working_day)).length;
+  const presentDays = visibleEmployeeDays.filter((day) => Boolean(day?.is_working_day) && Boolean(day?.present)).length;
+  const absentDays = workingDays - presentDays;
+  const lateDays = visibleEmployeeDays.filter((day) => Number(day?.late_seconds || 0) > 0).length;
+  const earlyDays = visibleEmployeeDays.filter((day) => Number(day?.early_seconds || 0) > 0).length;
+  const workedHours = visibleEmployeeDays.reduce((sum, day) => sum + Number(day?.worked_hours || 0), 0).toFixed(2);
 
   const enterprise = hierarchy[0] || null;
   const branchOptions = enterprise?.branches || [];
@@ -292,13 +293,23 @@ export default function StaffDetailPage() {
     }
   }, [staffId]);
 
+  // Month-to-date range in the enterprise's preferred calendar (AD or BS).
+  // Applied during render once the preference is known.
+  if (!rangeInitialized && !datePrefLoading) {
+    const bounds = getMonthToDateBounds(prefDateFormat);
+    setDateFormat(prefDateFormat);
+    setReportStartDate(bounds.startDate);
+    setReportEndDate(bounds.endDate);
+    setRangeInitialized(true);
+  }
+
   // Initial load for attendance
   useEffect(() => {
-    if (staffId) {
-      loadAttendance(monthBounds.startDate, monthBounds.endDate, 'ad');
+    if (staffId && rangeInitialized) {
+      loadAttendance(reportStartDate, reportEndDate, dateFormat);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [staffId]);
+  }, [staffId, rangeInitialized]);
 
   // Load the employee's transaction statement whenever the date filter changes
   useEffect(() => {
@@ -396,7 +407,10 @@ export default function StaffDetailPage() {
     if (!confirm('Delete this transaction? The employee\'s due will be restored accordingly.')) return;
     setTransactionDeleteLoading(transactionId);
     try {
-      await apiClient.transactions.delete(transactionId);
+      const result = await apiClient.transactions.delete(transactionId);
+      if (result?.due != null) {
+        setEmployee((prev) => (prev ? { ...prev, due: result.due } : prev));
+      }
       setStatementRefreshKey((key) => key + 1);
     } catch (err) {
       setStatementError(err instanceof Error ? err.message : 'Failed to delete transaction');
@@ -666,19 +680,21 @@ export default function StaffDetailPage() {
 
         {/* Shared date filter applied to both tabs */}
         <div className="mb-4">
-          <AttendanceDateFilter
-            mode="range"
-            initialDateFormat={dateFormat}
-            initialStartDate={reportStartDate}
-            initialEndDate={reportEndDate}
-            applyLabel="Apply"
-            onApply={({ startDate, endDate, dateFormat: nextFormat }) => {
-              setReportStartDate(startDate);
-              setReportEndDate(endDate);
-              setDateFormat(nextFormat);
-              loadAttendance(startDate, endDate, nextFormat);
-            }}
-          />
+          {rangeInitialized && (
+            <AttendanceDateFilter
+              mode="range"
+              initialDateFormat={dateFormat}
+              initialStartDate={reportStartDate}
+              initialEndDate={reportEndDate}
+              applyLabel="Apply"
+              onApply={({ startDate, endDate, dateFormat: nextFormat }) => {
+                setReportStartDate(startDate);
+                setReportEndDate(endDate);
+                setDateFormat(nextFormat);
+                loadAttendance(startDate, endDate, nextFormat);
+              }}
+            />
+          )}
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -702,7 +718,21 @@ export default function StaffDetailPage() {
           <TabsContent value="attendance">
             <Card className="shadow-sm">
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-7">
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <Calendar className="mx-auto mb-2 h-5 w-5 text-blue-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Total Days</div>
+                      <div className="text-xl font-semibold">{totalDays}</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-3 text-center">
+                      <CalendarCheck className="mx-auto mb-2 h-5 w-5 text-sky-600" />
+                      <div className="text-xs uppercase text-muted-foreground">Working</div>
+                      <div className="text-xl font-semibold">{workingDays}</div>
+                    </CardContent>
+                  </Card>
                   <Card>
                     <CardContent className="p-3 text-center">
                       <CheckCircle2 className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
@@ -713,7 +743,7 @@ export default function StaffDetailPage() {
                   <Card>
                     <CardContent className="p-3 text-center">
                       <XCircle className="mx-auto mb-2 h-5 w-5 text-rose-600" />
-                      <div className="text-xs uppercase text-muted-foreground">Absent</div>
+                      <div className="text-xs uppercase text-muted-foreground">Absent (WD)</div>
                       <div className="text-xl font-semibold">{absentDays}</div>
                     </CardContent>
                   </Card>
@@ -733,13 +763,6 @@ export default function StaffDetailPage() {
                   </Card>
                   <Card>
                     <CardContent className="p-3 text-center">
-                      <Calendar className="mx-auto mb-2 h-5 w-5 text-blue-600" />
-                      <div className="text-xs uppercase text-muted-foreground">Total Days</div>
-                      <div className="text-xl font-semibold">{employeeDays.length}</div>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardContent className="p-3 text-center">
                       <Clock className="mx-auto mb-2 h-5 w-5 text-violet-600" />
                       <div className="text-xs uppercase text-muted-foreground">Worked Hours</div>
                       <div className="text-xl font-semibold">{workedHours}</div>
@@ -748,6 +771,13 @@ export default function StaffDetailPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <Button
+                    variant={showWorkingOnly ? 'secondary' : 'outline'}
+                    className="rounded-full px-6"
+                    onClick={() => setShowWorkingOnly((value) => !value)}
+                  >
+                    {showWorkingOnly ? 'Showing working days only' : 'Show only working days'}
+                  </Button>
                   <div className="ml-auto flex gap-2">
                     <Button
                       variant="outline"
@@ -773,7 +803,7 @@ export default function StaffDetailPage() {
                   </div>
                 ) : attendanceError ? (
                   <div className="text-sm text-destructive">{attendanceError}</div>
-                ) : employeeDays.length === 0 ? (
+                ) : visibleEmployeeDays.length === 0 ? (
                   <div className="text-sm text-muted-foreground">No attendance data found for this range.</div>
                 ) : (
                   <div className="overflow-x-auto rounded-md border">
@@ -792,13 +822,22 @@ export default function StaffDetailPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {employeeDays.map((day) => (
-                          <TableRow key={day.attendance_date}>
-                            <TableCell>{formatDateLabel(day, dateFormat)}</TableCell>
+                        {visibleEmployeeDays.map((day) => (
+                          <TableRow
+                            key={day.attendance_date}
+                            className={day.is_working_day === false && !day.holiday ? 'opacity-80 bg-muted/40 select-none' : undefined}
+                          >
+                            <TableCell className={day.is_working_day === false && !day.holiday ? 'text-muted-foreground italic' : undefined}>
+                              {formatDateLabel(day, dateFormat)}
+                            </TableCell>
                             <TableCell>
-                              <Badge variant={day.present ? 'default' : 'secondary'}>
-                                {day.present ? 'Present' : 'Absent'}
-                              </Badge>
+                              {day.is_working_day === false ? (
+                                <Badge variant="outline" className="border-dashed border-muted-foreground/50 uppercase tracking-wider text-muted-foreground">Day Off</Badge>
+                              ) : (
+                                <Badge variant={day.present ? 'default' : 'secondary'}>
+                                  {day.present ? 'Present' : 'Absent'}
+                                </Badge>
+                              )}
                             </TableCell>
                             <TableCell>{formatTimeLabel(day.first_check_in)}</TableCell>
                             <TableCell>{formatTimeLabel(day.last_check_out)}</TableCell>

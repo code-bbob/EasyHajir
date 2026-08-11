@@ -11,6 +11,11 @@ from .views import (
     CreateEmployeeAndSyncAPIView,
     LinkUserToEmployeeAPIView,
 )
+from .calendar_views import (
+    HolidayListAPIView,
+    HolidayDetailAPIView,
+    WorkingDaysAPIView,
+)
 
 app_name = 'enterprise'
 
@@ -19,6 +24,10 @@ urlpatterns = [
     path('api/enterprise/<int:enterprise_id>/update-preference/', EnterpriseUpdatePreferenceAPIView.as_view(), name='update_preference'),
     path('api/departments/', DepartmentCreateAPIView.as_view(), name='create_department'),
     path('api/departments/<int:department_id>/', DepartmentDetailAPIView.as_view(), name='department_detail'),
+
+    path('api/holidays/', HolidayListAPIView.as_view(), name='holidays'),
+    path('api/holidays/<int:holiday_id>/', HolidayDetailAPIView.as_view(), name='holiday_detail'),
+    path('api/working-days/', WorkingDaysAPIView.as_view(), name='working_days'),
 
     # Employee management (moved from attendance)
     path('api/employees/create/', CreateEmployeeAPIView.as_view(), name='create_employee'),

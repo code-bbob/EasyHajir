@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useApi } from '@/lib/hooks/useApi';
-import { apiClient, type DashboardData, type HierarchicalDashboardData, type BranchDashboardData, type DepartmentDashboardData, type LateArrivalItem, type EarlyDepartureItem } from '@/lib/api-client';
+import { apiClient, type DashboardData, type HierarchicalDashboardData, type BranchDashboardData, type DepartmentDashboardData, type LateArrivalItem, type EarlyDepartureItem, type LateArrivalsData, type EarlyDeparturesData, type TopContributorsData } from '@/lib/api-client';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { AddEmployeeModal } from '@/components/AddEmployeeModal';
 import { AddDepartmentModal } from '@/components/AddDepartmentModal';
@@ -22,7 +21,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 
 // Recharts for Data Visualization
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as ChartTooltip, Cell, PieChart, Pie } from 'recharts';
-import { Users, UserCheck, UserX, Clock, Download, Plus, Briefcase, ChevronRight, PanelRightIcon } from 'lucide-react';
+import { Users, UserCheck, UserX, Clock, Download, Plus, Briefcase, ChevronRight, PanelRightIcon, Trophy, Medal, Award } from 'lucide-react';
 
 type ViewLevel = 'enterprise' | 'branch' | 'department';
 type HierarchicalViewData = HierarchicalDashboardData | BranchDashboardData | DepartmentDashboardData | null;
@@ -58,33 +57,96 @@ export default function HomePage() {
     return /not found|404|does not exist/i.test(message);
   };
   
-  const fetchDashboardAttendance = useCallback(
-    () =>
-      apiClient.dashboard.getAttendance(
-        hierarchicalSelectedBranchId,
-        hierarchicalSelectedDepartmentId,
-        dateFormat
-      ),
-    [hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId, dateFormat]
-  );
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
 
-  const { data, loading, error, refetch } = useApi<DashboardData>(
-    fetchDashboardAttendance,
-    [fetchDashboardAttendance]
-  );
+  const fetchDashboardAttendance = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (hierarchicalSelectedBranchId) params.append('branch_id', String(hierarchicalSelectedBranchId));
+    if (hierarchicalSelectedDepartmentId) params.append('department_id', String(hierarchicalSelectedDepartmentId));
+    if (dateFormat) params.append('date_format', dateFormat);
+
+    // The dashboard endpoint is paginated (50/page). Fetch the first page and
+    // surface it immediately so the page (and the Top Contributions chart)
+    // renders fast, then merge the remaining pages in the background.
+    const requestPage = (page: number) => {
+      const queryParams = new URLSearchParams(params);
+      if (page > 1) queryParams.append('page', String(page));
+      const queryString = queryParams.toString();
+      return apiClient.request<
+        DashboardData & { pagination?: { next?: string | null } }
+      >(`/attendance/api/daily/${queryString ? `?${queryString}` : ''}`);
+    };
+
+    const first = await requestPage(1);
+    setDashboardData(first);
+    setDashboardLoading(false);
+
+    const mergeRows = (prev: DashboardData | null, incoming: DashboardData): DashboardData => {
+      if (!prev) return incoming;
+      const existing = new Map(
+        (prev.attendance_rows ?? []).map((row) => [row.employee?.id, row])
+      );
+      for (const row of incoming.attendance_rows ?? []) {
+        if (row.employee && !existing.has(row.employee.id)) {
+          existing.set(row.employee.id, row);
+        }
+      }
+      return {
+        ...incoming,
+        attendance_rows: Array.from(existing.values()),
+      };
+    };
+
+    let page = 2;
+    while (first.pagination?.next && page <= 200) {
+      let response: DashboardData & { pagination?: { next?: string | null } };
+      try {
+        response = await requestPage(page);
+      } catch (err) {
+        // Keep showing the rows we already have instead of dropping them.
+        break;
+      }
+      setDashboardData((prev) => mergeRows(prev, response));
+      if (!response.pagination?.next) break;
+      page += 1;
+    }
+  }, [hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId, dateFormat]);
+
+  const refetch = useCallback(async () => {
+    setDashboardData(null);
+    setDashboardLoading(true);
+    setDashboardError(null);
+    try {
+      await fetchDashboardAttendance();
+    } catch (err) {
+      setDashboardError(err instanceof Error ? err.message : 'Failed to load data');
+      setDashboardLoading(false);
+    }
+  }, [fetchDashboardAttendance]);
+
+  // Initial load.
+  useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
+    // refetch() only updates state after the first page arrives; the rule
+    // cannot statically prove the async boundary, so suppress it here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refetch();
+  }, [authLoading, isAuthenticated, refetch]);
+
+  const [localData, setLocalData] = useState<DashboardData | null>(null);
+
+  // keep localData in sync with server responses
+  useEffect(() => {
+    if (dashboardData) setLocalData(dashboardData);
+  }, [dashboardData]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.push('/login');
     }
   }, [authLoading, isAuthenticated, router]);
-
-  const [localData, setLocalData] = useState<DashboardData | null>(null);
-
-  // keep localData in sync with server responses
-  useEffect(() => {
-    if (data) setLocalData(data);
-  }, [data]);
 
   // Subscribe to backend SSE events and apply lightweight deltas to localData
   useEffect(() => {
@@ -124,8 +186,11 @@ export default function HomePage() {
               row.check_out = eventTime;
             }
 
-            // If backend provided worked_minutes, use it. Otherwise, on a checkout event try a best-effort compute.
-            if (authoritativeWorkedMinutes !== null) {
+            // If the backend provided worked_minutes for a completed checkout,
+            // use it. Otherwise, on a checkout event try a best-effort compute.
+            // While the employee is still clocked in, keep the live
+            // "worked so far" value instead of the stored one (0 until checkout).
+            if (authoritativeWorkedMinutes !== null && authoritativeLastCheckOut) {
               row.worked_minutes = authoritativeWorkedMinutes;
               if (!row.summary) row.summary = {} as any;
               const sref = row.summary as any;
@@ -198,7 +263,7 @@ export default function HomePage() {
       es.onmessage = (e) => {
         try {
           const payload = JSON.parse(e.data);
-          setLocalData((prev) => applyEventToData(prev ?? data ?? null, payload));
+          setLocalData((prev) => applyEventToData(prev ?? dashboardData ?? null, payload));
         } catch (err) {
           // fallback to refetch if we cannot parse or apply delta
           refetch();
@@ -214,23 +279,116 @@ export default function HomePage() {
     return () => {
       if (es) es.close();
     };
-  }, [isAuthenticated, refetch, data]);
+  }, [isAuthenticated, refetch, dashboardData]);
+
+  // Periodically refresh live "worked so far" for employees still clocked in so
+  // the attendance tables grow throughout the day, not only after checkout.
+  // (The Top Contributions chart refreshes on its own lighter-weight timer.)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const tick = () => {
+      setLocalData((prev) => {
+        if (!prev || !prev.attendance_rows?.length) return prev;
+        const now = Date.now();
+        const next = JSON.parse(JSON.stringify(prev)) as DashboardData;
+        for (const row of next.attendance_rows) {
+          if (!row.present || !row.check_in || row.check_out) continue;
+          const checkInMs = new Date(row.check_in).getTime();
+          if (isNaN(checkInMs)) continue;
+          let breakMs = 0;
+          for (const session of row.break_sessions ?? []) {
+            const outMs = session.break_out ? new Date(session.break_out).getTime() : NaN;
+            const inMs = session.break_in ? new Date(session.break_in).getTime() : NaN;
+            if (!isNaN(outMs) && !isNaN(inMs)) breakMs += Math.max(0, inMs - outMs);
+            else if (!isNaN(outMs)) breakMs += Math.max(0, now - outMs);
+          }
+          const workedMinutes = Math.max(0, Math.floor((now - checkInMs) / 60000) - Math.floor(breakMs / 60000));
+          row.worked_minutes = workedMinutes;
+          if (!row.summary) row.summary = {} as any;
+          const sref = row.summary as any;
+          sref.worked_minutes = workedMinutes;
+          sref.worked_hours = +(workedMinutes / 60).toFixed(2);
+        }
+        return next;
+      });
+    };
+
+    const interval = setInterval(tick, 30000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated]);
+
+  // Top Contributions chart data. Fetched independently (single lightweight
+  // request) so the chart renders fast without waiting for the paginated
+  // dashboard fetch, and refreshed periodically so it grows through the day.
+  const [topContributorsData, setTopContributorsData] = useState<TopContributorsData | null>(null);
+  const [topContributorsLoading, setTopContributorsLoading] = useState(true);
+
+  const loadTopContributors = useCallback(async () => {
+    try {
+      const result = await apiClient.dashboard.getTopContributors(
+        hierarchicalSelectedBranchId,
+        hierarchicalSelectedDepartmentId,
+        dateFormat,
+        10
+      );
+      setTopContributorsData(result);
+    } catch (err) {
+      // keep previous chart data on transient failures
+    } finally {
+      setTopContributorsLoading(false);
+    }
+  }, [hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId, dateFormat]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    // loadTopContributors() only updates state after the fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadTopContributors();
+    const interval = setInterval(loadTopContributors, 60000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, loadTopContributors]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
 
+    const fetchAllPages = async <T extends { pagination?: { next?: string | null } }>(
+      path: string,
+      params: URLSearchParams
+    ): Promise<T[]> => {
+      const results: T[] = [];
+      let page = 1;
+      while (true) {
+        const queryParams = new URLSearchParams(params);
+        if (page > 1) queryParams.append('page', String(page));
+        const queryString = queryParams.toString();
+        const response = await apiClient.request<T>(
+          `${path}${queryString ? `?${queryString}` : ''}`
+        );
+        results.push(response);
+        if (!response.pagination?.next || page >= 200) break;
+        page += 1;
+      }
+      return results;
+    };
+
     const loadLateEarly = async () => {
       try {
         setLateEarlyLoading(true);
-        const [late, early] = await Promise.all([
-          apiClient.dashboard.getLateArrivals(hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId, null, dateFormat),
-          apiClient.dashboard.getEarlyDepartures(hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId, null, dateFormat),
+        const baseParams = new URLSearchParams();
+        if (hierarchicalSelectedBranchId) baseParams.append('branch_id', String(hierarchicalSelectedBranchId));
+        if (hierarchicalSelectedDepartmentId) baseParams.append('department_id', String(hierarchicalSelectedDepartmentId));
+        if (dateFormat) baseParams.append('date_format', dateFormat);
+
+        const [latePages, earlyPages] = await Promise.all([
+          fetchAllPages<LateArrivalsData>('/attendance/api/dashboard/late-arrivals/', baseParams),
+          fetchAllPages<EarlyDeparturesData>('/attendance/api/dashboard/early-departures/', baseParams),
         ]);
 
         if (cancelled) return;
-        setLateArrivals(Array.isArray(late?.late_arrivals) ? late.late_arrivals : []);
-        setEarlyDepartures(Array.isArray(early?.early_departures) ? early.early_departures : []);
+        setLateArrivals(latePages.flatMap((p) => p.late_arrivals ?? []));
+        setEarlyDepartures(earlyPages.flatMap((p) => p.early_departures ?? []));
       } catch (err) {
         if (!cancelled) {
           setLateArrivals([]);
@@ -329,7 +487,7 @@ export default function HomePage() {
     loadHierarchicalData();
   }, [isAuthenticated, hierarchicalViewLevel, hierarchicalSelectedBranchId, hierarchicalSelectedDepartmentId]);
 
-  const sourceData = localData ?? data;
+  const sourceData = localData ?? dashboardData;
   const attendanceRows = sourceData?.attendance_rows || [];
   const stats = sourceData?.stats;
   const totalEmployees = stats?.total_employees ?? attendanceRows.length;
@@ -351,8 +509,7 @@ export default function HomePage() {
         };
       })
       .filter((item): item is { id: number; name: string; eventTime: string; eventType: number } => Boolean(item))
-      .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime())
-      .slice(0, 6);
+      .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
   }, [attendanceRows]);
 
   const earliestArrivals = useMemo(() => {
@@ -363,11 +520,41 @@ export default function HomePage() {
         name: row.employee?.name || 'Unknown',
         checkIn: row.check_in as string,
       }))
-      .sort((a, b) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime())
-      .slice(0, 6);
+      .sort((a, b) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
   }, [attendanceRows]);
 
-  if (authLoading || (loading && !data)) {
+  const absentEmployees = useMemo(() => {
+    return attendanceRows
+      .filter((row) => !row.present)
+      .map((row) => ({
+        id: row.employee?.id ?? 0,
+        code: row.employee?.employee_code || '',
+        name: row.employee?.name || 'Unknown',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [attendanceRows]);
+
+  // Top contributions bar chart data. Uses the dedicated lightweight endpoint
+  // (top N only) instead of sorting every attendance row, and falls back to the
+  // in-memory rows if that request failed.
+  const topWorkers = useMemo(() => {
+    if (topContributorsData?.top_contributors?.length) {
+      return topContributorsData.top_contributors.slice(0, 10).map((c) => ({
+        name: c.employee?.name?.split(' ')[0] || 'Unknown',
+        hours: Number((c.worked_minutes / 60).toFixed(1)),
+      }));
+    }
+    return [...attendanceRows]
+      .filter(r => r.present)
+      .sort((a, b) => b.worked_minutes - a.worked_minutes)
+      .slice(0, 10)
+      .map(r => ({
+        name: r.employee?.name?.split(' ')[0] || 'Unknown',
+        hours: Number((r.worked_minutes / 60).toFixed(1))
+      }));
+  }, [topContributorsData, attendanceRows]);
+
+  if (authLoading || (dashboardLoading && !dashboardData)) {
     return (
       <div className="min-h-screen bg-background flex flex-col">
         <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-8 max-w-7xl mx-auto w-full">
@@ -422,7 +609,7 @@ export default function HomePage() {
     return null;
   }
 
-  if (error && !data) {
+  if (dashboardError && !dashboardData) {
     return (
       <div className="min-h-screen bg-background flex flex-col">
         <div className="flex-1 flex items-center justify-center px-4">
@@ -431,7 +618,7 @@ export default function HomePage() {
               <CardTitle className="text-destructive flex items-center gap-2">
                 ⚠️ Connection Error
               </CardTitle>
-              <CardDescription>{error.message}</CardDescription>
+              <CardDescription>{dashboardError}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="text-sm text-muted-foreground bg-muted/50 p-4 rounded-lg border">
@@ -454,16 +641,17 @@ export default function HomePage() {
     { name: 'Absent', value: absentCount, color: '#f43f5e' },   // rose-500
   ];
 
-  // Top workers bar chart data
-  const topWorkers = [...attendanceRows]
-    .filter(r => r.present)
-    .sort((a, b) => b.worked_minutes - a.worked_minutes)
-    .slice(0, 5)
-    .map(r => ({
-      name: r.employee?.name?.split(' ')[0] || 'Unknown',
-      hours: Number((r.worked_minutes / 60).toFixed(1))
-    }));
-  
+  // Podium config for the Arrivals Leaderboard. Rendered in visual order:
+  // 2nd place on the left, 1st place center stage, 3rd on the right.
+  const podiumConfig = [
+    { rank: 2, item: earliestArrivals[1], height: 'h-24', blockColor: 'bg-slate-100 border border-slate-200/70', rankColor: 'text-slate-500', Icon: Medal, iconColor: 'text-slate-400' },
+    { rank: 1, item: earliestArrivals[0], height: 'h-36', blockColor: 'bg-amber-100 border border-amber-200/70', rankColor: 'text-amber-700', Icon: Trophy, iconColor: 'text-amber-500/60' },
+    { rank: 3, item: earliestArrivals[2], height: 'h-20', blockColor: 'bg-orange-100 border border-orange-200/70', rankColor: 'text-orange-700', Icon: Award, iconColor: 'text-orange-400/80' },
+  ].filter((p) => p.item);
+
+  const podiumFirstName = (name: string) => name.split(' ')[0] || name;
+  const formatCheckIn = (checkIn: string) =>
+    new Date(checkIn).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="flex-1 py-4 px-4 sm:px-6 lg:px-8 w-full space-y-6">
@@ -473,7 +661,7 @@ export default function HomePage() {
                 <div>
                   <h1 className="text-3xl font-bold tracking-tight text-foreground">Overview</h1>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Attendance management and analytics for {sourceData?.attendance_date ?? data?.attendance_date}
+                    Attendance management and analytics for {sourceData?.attendance_date ?? dashboardData?.attendance_date}
                   </p>
                 </div>
               </div>
@@ -507,186 +695,192 @@ export default function HomePage() {
                   <KPI title="Avg Daily Hours" value={`${avgWorkHours}h`} icon={<Clock className="h-4 w-4 text-blue-500" />} trend="Across all active staff" />
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <Card className="shadow-sm border-border/50">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <Card className="lg:col-span-2 shadow-sm border-border/50">
                     <CardHeader className="flex flex-row items-center justify-between gap-4">
                       <div>
-                        <CardTitle>Late Arrivals</CardTitle>
-                        <CardDescription>Checked in after the scheduled time</CardDescription>
+                        <CardTitle>Attendance Exceptions</CardTitle>
+                        <CardDescription>Employees who arrived late or left early today</CardDescription>
                       </div>
                       <Badge variant="outline">Today</Badge>
                     </CardHeader>
-                    <CardContent className="space-y-3">
-                      {lateEarlyLoading ? (
-                        <p className="text-sm text-muted-foreground">Loading late arrivals...</p>
-                      ) : lateArrivals.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No late arrivals today.</p>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Sched</TableHead>
-                                <TableHead>Check-In</TableHead>
-                                <TableHead className="text-right">Late</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {lateArrivals.slice(0, 5).map((item, idx) => (
-                                <TableRow key={`${item.employee?.id}-${idx}`}>
-                                  <TableCell className="font-medium">{item.employee?.name || 'Unknown'}</TableCell>
-                                  <TableCell>
-                                    {new Date(item.scheduled_arrival).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                  <TableCell className='text-red-600'>
-                                    {new Date(item.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                  <TableCell className="text-right text-rose-600 font-medium">
-                                    {item.late_minutes.toFixed(1)}m
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => router.push('/attendance/reports/late-arrivals')}
-                      >
-                        View Late Arrivals Report
-                      </Button>
+                    <CardContent>
+                      <Tabs defaultValue="recent" className="w-full">
+                        <TabsList className="grid w-full grid-cols-3 mb-4">
+                          <TabsTrigger value="recent">
+                            Recent Activities
+                            {recentActivities.length > 0 && (
+                              <span className="ml-2 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-xs font-semibold">
+                                {recentActivities.length}
+                              </span>
+                            )}
+                          </TabsTrigger>
+                          <TabsTrigger value="late">
+                            Late Arrivals
+                            {lateArrivals.length > 0 && (
+                              <span className="ml-2 rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-xs font-semibold">
+                                {lateArrivals.length}
+                              </span>
+                            )}
+                          </TabsTrigger>
+                          <TabsTrigger value="early">
+                            Early Departures
+                            {earlyDepartures.length > 0 && (
+                              <span className="ml-2 rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-xs font-semibold">
+                                {earlyDepartures.length}
+                              </span>
+                            )}
+                          </TabsTrigger>
+                        </TabsList>
+
+                        <TabsContent value="recent" className="space-y-3">
+                          {recentActivities.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No recent activity yet.</p>
+                          ) : (
+                            <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Name</TableHead>
+                                    <TableHead>Event</TableHead>
+                                    <TableHead className="text-right">Time</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {recentActivities.map((item, idx) => (
+                                    <TableRow key={`${item.id}-${idx}`}>
+                                      <TableCell className="font-medium">{item.name}</TableCell>
+                                      <TableCell className={eventColor(item.eventType)}>{eventLabel(item.eventType)}</TableCell>
+                                      <TableCell className="text-right text-muted-foreground">
+                                        {new Date(item.eventTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          )}
+                        </TabsContent>
+
+                        <TabsContent value="late" className="space-y-3">
+                          {lateEarlyLoading ? (
+                            <p className="text-sm text-muted-foreground">Loading late arrivals...</p>
+                          ) : lateArrivals.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No late arrivals today.</p>
+                          ) : (
+                            <div className="overflow-x-auto max-h-[400px] overflow-y-auto">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Name</TableHead>
+                                    <TableHead>Sched</TableHead>
+                                    <TableHead>Check-In</TableHead>
+                                    <TableHead className="text-right">Late</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {lateArrivals.map((item, idx) => (
+                                    <TableRow key={`${item.employee?.id}-${idx}`}>
+                                      <TableCell className="font-medium">{item.employee?.name || 'Unknown'}</TableCell>
+                                      <TableCell>
+                                        {new Date(item.scheduled_arrival).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                      </TableCell>
+                                      <TableCell className='text-red-600'>
+                                        {new Date(item.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                      </TableCell>
+                                      <TableCell className="text-right text-rose-600 font-medium">
+                                        {item.late_minutes.toFixed(1)}m
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => router.push('/attendance/reports/late-arrivals')}
+                          >
+                            View Late Arrivals Report
+                          </Button>
+                        </TabsContent>
+
+                        <TabsContent value="early" className="space-y-3">
+                          {lateEarlyLoading ? (
+                            <p className="text-sm text-muted-foreground">Loading early departures...</p>
+                          ) : earlyDepartures.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No early departures today.</p>
+                          ) : (
+                            <div className="overflow-x-auto max-h-[400px] overflow-y-auto">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Name</TableHead>
+                                    <TableHead>Out</TableHead>
+                                    <TableHead>Sched</TableHead>
+                                    <TableHead className="text-right">Early</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {earlyDepartures.map((item, idx) => (
+                                    <TableRow key={`${item.employee?.id}-${idx}`}>
+                                      <TableCell className="font-medium">{item.employee?.name || 'Unknown'}</TableCell>
+                                      <TableCell>
+                                        {new Date(item.check_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                      </TableCell>
+                                      <TableCell>
+                                        {new Date(item.scheduled_departure).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                      </TableCell>
+                                      <TableCell className="text-right text-rose-600 font-medium">
+                                        {item.early_minutes.toFixed(1)}m
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => router.push('/attendance/reports/early-departures')}
+                          >
+                            View Early Departures Report
+                          </Button>
+                        </TabsContent>
+                      </Tabs>
                     </CardContent>
                   </Card>
 
                   <Card className="shadow-sm border-border/50">
-                    <CardHeader className="flex flex-row items-center justify-between gap-4">
-                      <div>
-                        <CardTitle>Early Departures</CardTitle>
-                        <CardDescription>Checked out before the scheduled time</CardDescription>
-                      </div>
-                      <Badge variant="outline">Today</Badge>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {lateEarlyLoading ? (
-                        <p className="text-sm text-muted-foreground">Loading early departures...</p>
-                      ) : earlyDepartures.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No early departures today.</p>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Out</TableHead>
-                                <TableHead>Sched</TableHead>
-                                <TableHead className="text-right">Early</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {earlyDepartures.slice(0, 5).map((item, idx) => (
-                                <TableRow key={`${item.employee?.id}-${idx}`}>
-                                  <TableCell className="font-medium">{item.employee?.name || 'Unknown'}</TableCell>
-                                  <TableCell>
-                                    {new Date(item.check_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                  <TableCell>
-                                    {new Date(item.scheduled_departure).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                  <TableCell className="text-right text-rose-600 font-medium">
-                                    {item.early_minutes.toFixed(1)}m
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => router.push('/attendance/reports/early-departures')}
-                      >
-                        View Early Departures Report
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                </div>
-                <div className="grid md:grid-cols-2 gap-4">
-                  <Card className="shadow-sm border-border/50">
-                    <CardHeader className="flex flex-row items-center justify-between gap-4">
-                      <div>
-                        <CardTitle>Recent Activities</CardTitle>
-                        <CardDescription>Latest check-ins, check-outs, and breaks</CardDescription>
-                      </div>
-                      <Badge variant="outline">Live</Badge>
+                    <CardHeader>
+                      <CardTitle>Workforce Status</CardTitle>
+                      <CardDescription>Present vs Absent ratio</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      {recentActivities.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No recent activity yet.</p>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Event</TableHead>
-                                <TableHead className="text-right">Time</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {recentActivities.map((item, idx) => (
-                                <TableRow key={`${item.id}-${idx}`}>
-                                  <TableCell className="font-medium">{item.name}</TableCell>
-                                  <TableCell className={eventColor(item.eventType)}>{eventLabel(item.eventType)}</TableCell>
-                                  <TableCell className="text-right text-muted-foreground">
-                                    {new Date(item.eventTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                </TableRow>
+                      <div className="h-[300px] w-full flex items-center justify-center">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                              {pieData.map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill={entry.color} stroke="transparent" />
                               ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-
-                  <Card className="shadow-sm border-border/50">
-                    <CardHeader className="flex flex-row items-center justify-between gap-4">
-                      <div>
-                        <CardTitle>Arrivals Leaderboard</CardTitle>
-                        <CardDescription>Top check-ins by time</CardDescription>
+                            </Pie>
+                            <ChartTooltip formatter={(value) => [`${value} Employees`, 'Count']} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }} />
+                          </PieChart>
+                        </ResponsiveContainer>
                       </div>
-                      <Badge variant="outline">Leaderboard</Badge>
-                    </CardHeader>
-                    <CardContent>
-                      {earliestArrivals.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No check-ins yet.</p>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead className="text-right">Check-in</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {earliestArrivals.map((item, idx) => (
-                                <TableRow key={`${item.id}-${idx}`}>
-                                  <TableCell className="font-medium">{item.name}</TableCell>
-                                  <TableCell className="text-right text-emerald-600 font-medium">
-                                    {new Date(item.checkIn).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
+                      <div className="flex justify-center gap-6 text-sm">
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full bg-emerald-500"></div>
+                          <span className="text-muted-foreground">Present ({presentCount})</span>
                         </div>
-                      )}
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full bg-rose-500"></div>
+                          <span className="text-muted-foreground">Absent ({absentCount})</span>
+                        </div>
+                      </div>
                     </CardContent>
                   </Card>
                 </div>
@@ -755,65 +949,140 @@ export default function HomePage() {
                   </CardContent>
                 </Card> */}
 
-                <div className="grid grid-cols-1 lg:grid-cols-7 gap-6">
-                  <Card className="lg:col-span-4 shadow-sm border-border/50">
-                    <CardHeader>
-                      <CardTitle>Top Contributions</CardTitle>
-                      <CardDescription>Highest active hours worked today</CardDescription>
-                    </CardHeader>
-                    <CardContent className="pl-2">
-                      <div className="h-[300px] w-full">
-                        {topWorkers.length > 0 ? (
-                          <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={topWorkers} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
-                              <XAxis dataKey="name" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-                              <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `${value}h`} />
-                              <ChartTooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                              <Bar dataKey="hours" radius={[4, 4, 0, 0]} barSize={40}>
-                                {topWorkers.map((entry, index) => (
-                                  <Cell key={`cell-${index}`} fill="#3b82f6" />
-                                ))}
-                              </Bar>
-                            </BarChart>
-                          </ResponsiveContainer>
-                        ) : (
-                          <div className="h-full flex items-center justify-center text-muted-foreground text-sm">No active work hours recorded yet.</div>
-                        )}
+                <Card className="shadow-sm border-border/50">
+                  <CardHeader>
+                    <CardTitle>Top Contributions</CardTitle>
+                    <CardDescription>Highest active hours worked today</CardDescription>
+                  </CardHeader>
+                  <CardContent className="pl-2">
+                    <div className="h-[300px] w-full">
+                      {topContributorsLoading && topWorkers.length === 0 ? (
+                        <div className="h-full w-full flex items-center justify-center px-4">
+                          <Skeleton className="h-64 w-full" />
+                        </div>
+                      ) : topWorkers.length > 0 ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={topWorkers} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                            <XAxis dataKey="name" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                            <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `${value}h`} />
+                            <ChartTooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                            <Bar dataKey="hours" radius={[4, 4, 0, 0]} barSize={40}>
+                              {topWorkers.map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill="#3b82f6" />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-muted-foreground text-sm">No active work hours recorded yet.</div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <Card className="shadow-sm border-border/50">
+                    <CardHeader className="flex flex-row items-center justify-between gap-4">
+                      <div>
+                        <CardTitle>🏆 Arrivals Podium</CardTitle>
+                        <CardDescription>Today&apos;s earliest birds, in order of who beat the alarm clock</CardDescription>
                       </div>
+                      <Badge variant="outline">Podium</Badge>
+                    </CardHeader>
+                    <CardContent>
+                      {earliestArrivals.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No check-ins yet.</p>
+                      ) : (
+                        <div className="space-y-5">
+                          <div className="flex items-end gap-2 sm:gap-3 pt-1">
+                            {podiumConfig.map(({ rank, item, height, blockColor, rankColor, Icon, iconColor }) => (
+                              <div key={rank} className="flex-1 flex flex-col items-center gap-2 min-w-0">
+                                <Icon className={`h-7 w-7 ${iconColor}`} />
+                                <div className="h-9 w-9 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 text-blue-700 flex items-center justify-center text-sm font-bold shrink-0">
+                                  {(item.name || '?').charAt(0).toUpperCase()}
+                                </div>
+                                <span className="text-sm font-semibold text-center leading-tight truncate max-w-full px-1">
+                                  {podiumFirstName(item.name)}
+                                </span>
+                                <span className="text-xs text-emerald-600 font-medium">
+                                  {formatCheckIn(item.checkIn)}
+                                </span>
+                                <div className={`w-full ${height} ${blockColor} rounded-t-xl flex items-start justify-center pt-2`}>
+                                  <span className={`text-xl font-black ${rankColor}`}>#{rank}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {earliestArrivals.length > 3 && (
+                            <div className="border-t pt-3">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
+                                The rest of the crew
+                              </p>
+                              <div className="max-h-[180px] overflow-y-auto space-y-1.5 pr-1">
+                                {earliestArrivals.slice(3).map((item, idx) => (
+                                  <div
+                                    key={`${item.id}-${idx}`}
+                                    className="flex items-center justify-between text-sm py-1 px-2 rounded-md bg-muted/40"
+                                  >
+                                    <span className="font-medium truncate">{item.name}</span>
+                                    <span className="text-emerald-600 font-medium shrink-0 ml-2">
+                                      {formatCheckIn(item.checkIn)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
 
-                  <Card className="lg:col-span-3 shadow-sm border-border/50">
-                    <CardHeader>
-                      <CardTitle>Workforce Status</CardTitle>
-                      <CardDescription>Present vs Absent ratio</CardDescription>
+                  <Card className="shadow-sm border-border/50">
+                    <CardHeader className="flex flex-row items-center justify-between gap-4">
+                      <div>
+                        <CardTitle className="flex items-center gap-2">
+                          <UserX className="h-4 w-4 text-rose-500" />
+                          Absent Today
+                        </CardTitle>
+                        <CardDescription>Employees who haven&apos;t checked in today</CardDescription>
+                      </div>
+                      <Badge variant="outline" className={absentEmployees.length > 0 ? 'bg-rose-100 text-rose-700 border-rose-200' : ''}>
+                        {absentEmployees.length}
+                      </Badge>
                     </CardHeader>
                     <CardContent>
-                      <div className="h-[300px] w-full flex items-center justify-center">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                              {pieData.map((entry, index) => (
-                                <Cell key={`cell-${index}`} fill={entry.color} stroke="transparent" />
-                              ))}
-                            </Pie>
-                            <ChartTooltip formatter={(value) => [`${value} Employees`, 'Count']} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }} />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                      <div className="flex justify-center gap-6 text-sm">
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full bg-emerald-500"></div>
-                          <span className="text-muted-foreground">Present ({presentCount})</span>
+                      {absentEmployees.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center py-10 text-center">
+                          <p className="text-2xl">🎉</p>
+                          <p className="text-sm text-muted-foreground mt-2">Perfect attendance &mdash; everyone&apos;s here!</p>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full bg-rose-500"></div>
-                          <span className="text-muted-foreground">Absent ({absentCount})</span>
+                      ) : (
+                        <div className="max-h-[400px] overflow-y-auto space-y-1.5 pr-1">
+                          {absentEmployees.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center gap-3 text-sm py-2 px-2 rounded-md bg-muted/40"
+                            >
+                              <div className="h-8 w-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-xs font-bold shrink-0">
+                                {(item.name || '?').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <span className="font-medium truncate block">{item.name}</span>
+                                {item.code && <span className="text-xs text-muted-foreground">{item.code}</span>}
+                              </div>
+                              <span className="text-xs text-rose-500 font-medium shrink-0">Absent</span>
+                            </div>
+                          ))}
                         </div>
-                      </div>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
+
+
               </TabsContent>
 
               <TabsContent value="future" className="space-y-4">

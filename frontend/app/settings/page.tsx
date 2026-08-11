@@ -5,6 +5,7 @@ import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 import { AddDepartmentModal } from '@/components/AddDepartmentModal';
 import { AddEmployeeModal } from '@/components/AddEmployeeModal';
 import { DateFormatPreferences } from '@/components/DateFormatPreferences';
+import { HolidayManager } from '@/components/HolidayManager';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -231,6 +232,11 @@ export default function SettingsPage() {
       </section>
 
       <section className="space-y-4">
+        <h2 className="text-2xl font-semibold tracking-tight">Working Days &amp; Holidays</h2>
+        <HolidayManager />
+      </section>
+
+      <section className="space-y-4">
         <h2 className="text-2xl font-semibold tracking-tight">Employees</h2>
         <div className="space-y-3">
           {employees.map((emp) => (
@@ -307,6 +313,60 @@ export default function SettingsPage() {
                     }}
                     className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                   />
+                </div>
+
+                {/* Employee Pay Rate Row */}
+                <div className="flex flex-col gap-1">
+                  <label className="flex items-center gap-2 text-sm font-medium min-w-[130px]">
+                    <input
+                      type="checkbox"
+                      defaultChecked={emp.is_hourly}
+                      onChange={(e) =>
+                        handleEmployeeAssign(emp.id, { is_hourly: e.target.checked })
+                      }
+                      className="size-4"
+                    />
+                    Paid by the hour
+                  </label>
+                  {emp.is_hourly ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Hourly rate (NRs):</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue={emp.hourly_rate ?? ''}
+                        onBlur={(e) => {
+                          if (e.target.value) {
+                            void handleEmployeeAssign(emp.id, { hourly_rate: e.target.value });
+                          }
+                        }}
+                        className="h-9 rounded-md border border-input bg-background px-3 text-sm w-[110px]"
+                        placeholder="150"
+                      />
+                      <span className="text-sm text-muted-foreground">Overtime rate (NRs):</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue={emp.overtime_rate ?? ''}
+                        onBlur={(e) => {
+                          if (e.target.value) {
+                            void handleEmployeeAssign(emp.id, { overtime_rate: e.target.value });
+                          }
+                        }}
+                        className="h-9 rounded-md border border-input bg-background px-3 text-sm w-[110px]"
+                        placeholder="Defaults to hourly rate"
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        Applied on off-days and holidays.
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Monthly employee — not paid by the hour.
+                    </p>
+                  )}
                 </div>
                 </div>
 
