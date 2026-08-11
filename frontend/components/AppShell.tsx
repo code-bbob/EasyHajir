@@ -203,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 			/>
 
 			<SidebarInset>
-				<div className="min-h-screen min-w-0 overflow-x-hidden bg-zinc-50/50 dark:bg-background flex flex-col font-sans">
+				<div className="min-h-screen min-w-0 overflow-x-hidden bg-background dark:bg-background flex flex-col font-sans">
 					<Navbar title="EziHR" subtitle="Enterprise command center" infoItems={infoItems} />
 					{children}
 				</div>

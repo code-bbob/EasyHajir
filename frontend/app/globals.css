@@ -7,9 +7,19 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-heading: var(--font-fraunces);
+  --color-ochre: var(--ochre);
+  --color-ochre-soft: var(--ochre-soft);
+  --color-present: var(--present);
+  --color-present-soft: var(--present-soft);
+  --color-absent: var(--absent);
+  --color-absent-soft: var(--absent-soft);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-line: var(--line);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,72 +59,101 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --paper: #E9E4D8;
+  --surface: #FDFBF7;
+  --ink: #221E17;
+  --muted: #7C7460;
+  --line: #DCD3BF;
+  --navy: #1B1712;
+  --navy-line: rgba(255, 255, 255, 0.09);
+  --navy-fg: #C7BFAC;
+  --ochre: #A6782E;
+  --ochre-soft: #EFE2C4;
+  --present: #3A6B52;
+  --present-soft: #E1E9DF;
+  --absent: #8C3F30;
+  --absent-soft: #EEDBD3;
+
+  --background: #E9E4D8;
+  --foreground: #221E17;
+  --card: #FDFBF7;
+  --card-foreground: #221E17;
+  --popover: #FDFBF7;
+  --popover-foreground: #221E17;
+  --primary: #1B1712;
+  --primary-foreground: #FDFBF7;
+  --secondary: #F1ECE0;
+  --secondary-foreground: #221E17;
+  --muted: #F1ECE0;
+  --muted-foreground: #7C7460;
+  --accent: #EFE2C4;
+  --accent-foreground: #221E17;
+  --destructive: #8C3F30;
+  --border: #DCD3BF;
+  --input: #DCD3BF;
+  --ring: #A6782E;
+  --chart-1: #A6782E;
+  --chart-2: #3A6B52;
+  --chart-3: #8C3F30;
+  --chart-4: #7C7460;
+  --chart-5: #1B1712;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #1B1712;
+  --sidebar-foreground: #C7BFAC;
+  --sidebar-primary: #A6782E;
+  --sidebar-primary-foreground: #FDFBF7;
+  --sidebar-accent: #262119;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+  --sidebar-ring: #A6782E;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --paper: #17130E;
+  --surface: #221E17;
+  --ink: #EDE8DB;
+  --muted: #A79C84;
+  --line: #3A3427;
+  --navy: #100D09;
+  --navy-fg: #C7BFAC;
+  --ochre: #D9A94E;
+  --ochre-soft: #4A3C1F;
+  --present: #5E927A;
+  --present-soft: #23342B;
+  --absent: #C15B49;
+  --absent-soft: #3A2621;
+
+  --background: #17130E;
+  --foreground: #EDE8DB;
+  --card: #221E17;
+  --card-foreground: #EDE8DB;
+  --popover: #221E17;
+  --popover-foreground: #EDE8DB;
+  --primary: #EDE8DB;
+  --primary-foreground: #1B1712;
+  --secondary: #2A241B;
+  --secondary-foreground: #EDE8DB;
+  --muted: #2A241B;
+  --muted-foreground: #A79C84;
+  --accent: #3A3427;
+  --accent-foreground: #EDE8DB;
+  --destructive: #C15B49;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.15);
+  --ring: #D9A94E;
+  --chart-1: #D9A94E;
+  --chart-2: #5E927A;
+  --chart-3: #C15B49;
+  --chart-4: #A79C84;
+  --chart-5: #EDE8DB;
+  --sidebar: #100D09;
+  --sidebar-foreground: #C7BFAC;
+  --sidebar-primary: #D9A94E;
+  --sidebar-primary-foreground: #100D09;
+  --sidebar-accent: #2A241B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-ring: #D9A94E;
 }
 
 @layer base {
@@ -193,4 +232,35 @@
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Ticket-style stat cards with a perforated edge */
+.ticket-perf {
+  position: relative;
+  height: 1px;
+  border-top: 2px dashed var(--line);
+  margin: 0 -1px;
+}
+.ticket-perf::before,
+.ticket-perf::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.ticket-perf::before {
+  left: -9px;
+}
+.ticket-perf::after {
+  right: -9px;
+}
+
+/* Flagged (absent) ticket keeps the same perforation but in the soft-red palette */
+.ticket-perf-flag {
+  --paper: var(--absent-soft);
+  --line: #D9BFB2;
 }

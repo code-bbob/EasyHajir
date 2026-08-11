@@ -1,25 +1,20 @@
 "use client";
 
-import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LogOut, X, LayoutDashboard, Wallet } from "lucide-react";
+import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LayoutDashboard, Wallet, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
-  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 export type DashboardSidebarBranch = {
   id: number;
@@ -91,6 +86,17 @@ interface DashboardSidebarProps extends React.ComponentProps<typeof Sidebar> {
   onViewTransactions?: () => void;
 }
 
+const AVATAR_COLORS = ["#8B5CF6", "#3A6B52", "#A6782E", "#4C6E8C", "#8C3F30"];
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+}
+
 export function DashboardSidebar({
   enterpriseName: _enterpriseNameProp,
   selectedBranchName = null,
@@ -120,6 +126,7 @@ export function DashboardSidebar({
 }: DashboardSidebarProps) {
   const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
   const router = useRouter();
+  const pathname = usePathname();
   // On mobile the sidebar renders inside a Sheet — always show full content
   const collapsed = !isMobile && state === "collapsed";
 
@@ -128,7 +135,6 @@ export function DashboardSidebar({
     if (isMobile) setOpenMobile(false);
   };
   const [enterpriseName, setEnterpriseName] = useState("");
-  const [expandedPlatform, setExpandedPlatform] = useState(true);
   const [expandedSelect, setExpandedSelect] = useState(true);
   const [expandedEmployees, setExpandedEmployees] = useState(true);
   const [totalEmployeeCount, setTotalEmployeeCount] = useState(0);
@@ -203,113 +209,108 @@ export function DashboardSidebar({
   // Show up to 30 employees by default
   const displayedEmployees = localEmployees.slice(0, 30);
 
+  const scopeLabel =
+    (currentLevel === "department" ? selectedDepartmentName : currentLevel === "branch" ? selectedBranchName : null) ||
+    selectedBranchName ||
+    "Enterprise";
+
+  const isActive = (path: string, prefix: string) =>
+    path === prefix || path.startsWith(`${prefix}/`);
+
+  const navItems = [
+    { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, active: isActive(pathname, "/dashboard") || pathname === "/" },
+    { key: "attendance", label: "Attendance", Icon: ListChecks, active: isActive(pathname, "/attendance") },
+    { key: "staff", label: "Staff Directory", Icon: Users, active: isActive(pathname, "/staff") || isActive(pathname, "/dashboard/staff") },
+    { key: "transactions", label: "Transactions", Icon: Wallet, active: isActive(pathname, "/transactions") },
+  ] as const;
+
+  const onNav = (key: (typeof navItems)[number]["key"]) => {
+    if (key === "dashboard") onViewDashboard?.();
+    if (key === "attendance") onViewAttendance?.();
+    if (key === "staff") onViewStaff?.();
+    if (key === "transactions") onViewTransactions?.();
+    closeMobileNav();
+    if (collapsed) toggleSidebar();
+  };
+
+  const labelClasses = "px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-sidebar-foreground/40";
+
   return (
     <Sidebar collapsible="icon" className={cn("w-[16rem]", className)} {...props}>
       {/* Header */}
-      <SidebarHeader className={cn("border-b border-sidebar-border px-4 py-4", collapsed && "px-2")}>
-        <div className={cn("flex items-center justify-between", collapsed && "justify-center")}>
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/15 text-primary font-semibold text-sm shrink-0">
-              {!collapsed && enterpriseName.charAt(0).toUpperCase()}
-              {collapsed && <span className="text-sm">E</span>}
-            </div>
+      <SidebarHeader className={cn("px-5 pt-6 pb-5 border-b border-sidebar-border", collapsed && "px-0 items-center")}>
+        <div className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
+          <div className="flex items-center justify-between w-full">
+            <span className="font-heading text-[22px] italic font-medium text-white leading-none">
+              EziHR
+            </span>
             {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold leading-tight text-foreground">EziHR - <span className="text-primary">{enterpriseName}</span></p>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {!selectedBranchName && !selectedDepartmentName && (
-                    <span className="text-[10px] bg-primary/10 text-primary px-2 py-0.5 rounded font-bold uppercase tracking-wider">
-                      Enterprise
-                    </span>
-                  )}
-                  {selectedBranchName && (
-                    <div className="flex items-center gap-1 bg-sidebar-accent border border-sidebar-border px-2 py-1 rounded text-[12px] font-semibold text-foreground group transition-all hover:border-primary/30">
-                      <span className="truncate max-w-[120px] mt-1">{selectedBranchName}</span>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onClearBranch?.();
-                        }}
-                        className="text-muted-foreground hover:text-destructive transition-colors ml-0.5"
-                        title="Clear Branch"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  {selectedDepartmentName && (
-                    <div className="flex items-center gap-1 bg-primary/5 border border-primary/20 px-2 py-1 rounded text-[12px] font-semibold text-primary group transition-all hover:border-primary/40">
-                      <span className="truncate max-w-[120px] mt-1">{selectedDepartmentName}</span>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onClearDepartment?.();
-                        }}
-                        className="text-primary/60 hover:text-destructive transition-colors ml-0.5 mt-1"
-                        title="Clear Department"
-                      >
-                        <X className="size-3.5 mb-1" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <button
+                onClick={() => toggleSidebar()}
+                className="ml-auto p-1.5 -mr-1.5 text-sidebar-foreground/50 hover:text-sidebar-foreground rounded-md transition-colors"
+                title="Collapse sidebar"
+              >
+                <PanelLeftIcon className="size-4" />
+              </button>
             )}
           </div>
           {!collapsed && (
-            <button
-              onClick={() => toggleSidebar()}
-              className="ml-auto p-1.5 hover:bg-sidebar-accent rounded-md transition-colors"
-              title="Collapse sidebar"
-            >
-              <PanelLeftIcon className="size-4" />
-            </button>
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-sidebar-foreground/40 mt-1.5">
+              {enterpriseName || "Good Day Academy"}
+            </span>
           )}
         </div>
-        <SidebarMenu>
-        </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent className=" px-0 ">
-        {/* Selection Section */}
-        <SidebarGroup className={cn("px-3", collapsed && "px-2")}>
+      <SidebarContent className="px-4">
+        {/* Branch chip + selection */}
+        <SidebarGroup className={cn("px-0 pt-4", collapsed && "px-0")}>
+          {!collapsed && (
+            <button
+              onClick={() => {
+                if (scopeLabel !== "Enterprise") onGoEnterprise?.();
+              }}
+              title={scopeLabel !== "Enterprise" ? "Back to enterprise" : undefined}
+              className="w-full inline-flex items-center gap-2 rounded-full border border-ochre/40 bg-ochre/15 px-3 py-1.5 text-[12px] font-mono text-[#E3B571] hover:border-ochre/60 transition-colors mb-1"
+            >
+              <span className="size-1.5 rounded-full bg-ochre shrink-0" />
+              <span className="truncate">{scopeLabel}</span>
+            </button>
+          )}
+
           <button
             onClick={() => {
               setExpandedSelect(!expandedSelect);
               if (collapsed && !isMobile) toggleSidebar();
             }}
             className={cn(
-              "w-full flex items-center justify-between px-0 py-",
+              "w-full flex items-center justify-between py-2 mt-3",
               collapsed && "justify-center"
             )}
             title={collapsed ? "Select" : undefined}
           >
-            <SidebarGroupLabel className={cn(
-              "text-xs font-semibold uppercase tracking-wider text-foreground/70 m-0",
-              collapsed && "hidden"
-            )}>
-              SELECT
-            </SidebarGroupLabel>
+            <span className={labelClasses}>Select</span>
             {!collapsed && (
               <ChevronDown
                 className={cn(
-                  "size-4 transition-transform duration-200",
+                  "size-3.5 text-sidebar-foreground/40 transition-transform duration-200",
                   expandedSelect ? "rotate-0" : "-rotate-90"
                 )}
               />
             )}
-            {collapsed && (
-              <MapPinned className="size-4 text-sidebar-foreground" />
-            )}
+            {collapsed && <MapPinned className="size-4 text-sidebar-foreground" />}
           </button>
+
           {expandedSelect && !collapsed && (
-            <SidebarGroupContent className=" px-0">
-              <SidebarMenu className="gap-2">
-                <div className="px-3 space-y-1">
+            <SidebarGroupContent>
+              <SidebarMenu className="gap-2 mt-2">
+                <div className="space-y-2">
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase text-muted-foreground ml-1">Branch</label>
+                    <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 ml-0.5 block">
+                      Branch
+                    </label>
                     <select
-                      className="w-full bg-sidebar-accent border-none rounded-md px-2 py-1.5 text-sm focus:ring-1 focus:ring-primary outline-none cursor-pointer"
+                      className="w-full bg-sidebar-accent border-none rounded-md px-2 py-1.5 text-sm text-sidebar-foreground focus:ring-1 focus:ring-ochre outline-none cursor-pointer"
                       value={localSelectedBranchId ?? ""}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -326,9 +327,9 @@ export function DashboardSidebar({
                         }
                       }}
                     >
-                      <option value="">All Branches</option>
+                      <option value="" className="bg-sidebar">All Branches</option>
                       {localBranches.map((b) => (
-                        <option key={b.id} value={b.id}>
+                        <option key={b.id} value={b.id} className="bg-sidebar">
                           {b.name}
                         </option>
                       ))}
@@ -336,9 +337,11 @@ export function DashboardSidebar({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase text-muted-foreground ml-1">Department</label>
+                    <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 ml-0.5 block">
+                      Department
+                    </label>
                     <select
-                      className="w-full bg-sidebar-accent border-none rounded-md px-2 py-1.5 text-sm focus:ring-1 focus:ring-primary outline-none cursor-pointer"
+                      className="w-full bg-sidebar-accent border-none rounded-md px-2 py-1.5 text-sm text-sidebar-foreground focus:ring-1 focus:ring-ochre outline-none cursor-pointer"
                       value={localSelectedDepartmentId ?? ""}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -352,9 +355,9 @@ export function DashboardSidebar({
                         }
                       }}
                     >
-                      <option value="">All Departments</option>
+                      <option value="" className="bg-sidebar">All Departments</option>
                       {branchDepartments.map((d) => (
-                        <option key={d.id} value={d.id}>
+                        <option key={d.id} value={d.id} className="bg-sidebar">
                           {d.name}
                         </option>
                       ))}
@@ -367,158 +370,72 @@ export function DashboardSidebar({
         </SidebarGroup>
 
         {/* Platform Section */}
-        <SidebarGroup className={cn("px-3", collapsed && "px-2")}>
+        <SidebarGroup className={cn("px-0 mt-2", collapsed && "px-0")}>
           <button
             onClick={() => {
-              setExpandedPlatform(!expandedPlatform);
               if (collapsed && !isMobile) toggleSidebar();
             }}
             className={cn(
-              "w-full flex items-center justify-between px-0 border-t border-sidebar-border pt-3",
+              "w-full flex items-center justify-between py-2",
               collapsed && "justify-center"
             )}
             title={collapsed ? "Platform" : undefined}
           >
-            <SidebarGroupLabel className={cn(
-              "text-xs font-semibold uppercase tracking-wider text-foreground/70 m-0",
-              collapsed && "hidden"
-            )}>
-              Platform
-            </SidebarGroupLabel>
-            {!collapsed && (
-              <ChevronDown
-                className={cn(
-                  "size-4 transition-transform duration-200",
-                  expandedPlatform ? "rotate-0" : "-rotate-90"
-                )}
-              />
-            )}
-            {collapsed && (
-              <ListChecks className="size-4 text-sidebar-foreground" />
-            )}
+            <span className={labelClasses}>Platform</span>
+            {collapsed && <ListChecks className="size-4 text-sidebar-foreground" />}
           </button>
-          {expandedPlatform && !collapsed && (
-            <SidebarGroupContent className="mt-3 px-0">
-              <SidebarMenu className="gap-0.5">
-                {/* Dashboard Item */}
-                <SidebarMenuItem>
+          <SidebarGroupContent className="mt-1">
+            <SidebarMenu className="gap-0.5">
+              {navItems.map((item) => (
+                <SidebarMenuItem key={item.key}>
                   <button
-                    onClick={() => {
-                      onViewDashboard?.();
-                      closeMobileNav();
-                      if (collapsed) toggleSidebar();
-                    }}
+                    onClick={() => onNav(item.key)}
                     className={cn(
-                      "w-full flex items-center gap-3 px-3 py-1 rounded-md text-sm font-medium transition-colors",
-                      "hover:bg-sidebar-accent text-sidebar-foreground",
+                      "relative w-full flex items-center gap-2.5 px-3 py-2 rounded-[7px] text-[13.5px] font-medium transition-colors",
+                      item.active
+                        ? "bg-white/[0.06] text-white before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[3px] before:h-5 before:rounded-full before:bg-ochre"
+                        : "text-sidebar-foreground hover:bg-white/[0.06] hover:text-white",
                       collapsed && "justify-center px-2"
                     )}
-                    title={collapsed ? "Dashboard" : undefined}
+                    title={collapsed ? item.label : undefined}
                   >
-                    <LayoutDashboard className="size-4 shrink-0" />
-                    {!collapsed && <span>Dashboard</span>}
+                    <item.Icon className={cn("size-4 shrink-0", item.active ? "text-ochre" : "opacity-75")} />
+                    {!collapsed && <span>{item.label}</span>}
                   </button>
                 </SidebarMenuItem>
-
-                {/* Attendance Item */}
-                <SidebarMenuItem>
-                  <button
-                    onClick={() => {
-                      onViewAttendance?.();
-                      closeMobileNav();
-                      if (collapsed) toggleSidebar();
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-3 px-3 py-1 rounded-md text-sm font-medium transition-colors",
-                      "hover:bg-sidebar-accent text-sidebar-foreground",
-                      collapsed && "justify-center px-2"
-                    )}
-                    title={collapsed ? "Attendance" : undefined}
-                  >
-                    <ListChecks className="size-4 shrink-0" />
-                    {!collapsed && <span>Attendance</span>}
-                  </button>
-                </SidebarMenuItem>
-
-                {/* Staffs Item */}
-                <SidebarMenuItem>
-                  <button
-                    onClick={() => {
-                      onViewStaff?.();
-                      closeMobileNav();
-                      if (collapsed) toggleSidebar();
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-3 px-3 py-1 rounded-md text-sm font-medium transition-colors",
-                      "hover:bg-sidebar-accent text-sidebar-foreground",
-                      collapsed && "justify-center px-2"
-                    )}
-                    title={collapsed ? "Staff Directory" : undefined}
-                  >
-                    <Users className="size-4 shrink-0" />
-                    {!collapsed && <span>Staff Directory</span>}
-                  </button>
-                </SidebarMenuItem>
-
-                {/* Transactions Item */}
-                <SidebarMenuItem>
-                  <button
-                    onClick={() => {
-                      onViewTransactions?.();
-                      closeMobileNav();
-                      if (collapsed) toggleSidebar();
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-3 px-3 py-1 rounded-md text-sm font-medium transition-colors",
-                      "hover:bg-sidebar-accent text-sidebar-foreground",
-                      collapsed && "justify-center px-2"
-                    )}
-                    title={collapsed ? "Transactions" : undefined}
-                  >
-                    <Wallet className="size-4 shrink-0" />
-                    {!collapsed && <span>Transactions</span>}
-                  </button>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          )}
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
         </SidebarGroup>
 
-        {/* Employees Section */}
-        <SidebarGroup className={cn("px-3", collapsed && "px-2")}>
+        {/* Staff Section */}
+        <SidebarGroup className={cn("px-0 mt-2", collapsed && "px-0")}>
           <button
             onClick={() => {
               setExpandedEmployees(!expandedEmployees);
               if (collapsed && !isMobile) toggleSidebar();
             }}
             className={cn(
-              "w-full flex items-center justify-between border-t border-sidebar-border px-0 py-1.5",
+              "w-full flex items-center justify-between py-2",
               collapsed && "justify-center"
             )}
             title={collapsed ? "Staff" : undefined}
           >
-            <SidebarGroupLabel className={cn(
-              "text-xs font-semibold uppercase tracking-wider text-foreground/70 m-0",
-              collapsed && "hidden"
-            )}>
-              Staff
-            </SidebarGroupLabel>
+            <span className={labelClasses}>Staff</span>
             {!collapsed && (
               <ChevronDown
                 className={cn(
-                  "size-4 transition-transform duration-200",
+                  "size-3.5 text-sidebar-foreground/40 transition-transform duration-200",
                   expandedEmployees ? "rotate-0" : "-rotate-90"
                 )}
               />
             )}
-            {collapsed && (
-              <Users className="size-4 text-sidebar-foreground" />
-            )}
+            {collapsed && <Users className="size-4 text-sidebar-foreground" />}
           </button>
           {expandedEmployees && !collapsed && (
-          <SidebarGroupContent className="mt-3 px-0">
-            <SidebarMenu className="gap-0.5">
-                {displayedEmployees.map((employee) => (
+            <SidebarGroupContent className="mt-1">
+              <SidebarMenu className="gap-0">
+                {displayedEmployees.map((employee, index) => (
                   <SidebarMenuItem key={employee.id}>
                     <button
                       onClick={() => {
@@ -526,22 +443,23 @@ export function DashboardSidebar({
                         onSelectEmployee?.(employee.id);
                         closeMobileNav();
                       }}
-                      className="w-full text-left px-3 py-1.5 text-sm rounded hover:bg-sidebar-accent transition-colors text-muted-foreground hover:text-foreground font-medium flex items-center gap-2"
+                      className="w-full flex items-center gap-2.5 px-1.5 py-1.5 text-[13px] rounded-md hover:bg-white/[0.06] transition-colors text-sidebar-foreground hover:text-white"
                     >
-                      <Avatar className="size-6 shrink-0">
-                        <AvatarFallback className="text-xs bg-primary/20 text-primary font-semibold">
-                          {employee.name.charAt(0).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
+                      <span
+                        className="flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold text-white"
+                        style={{ background: AVATAR_COLORS[index % AVATAR_COLORS.length] }}
+                      >
+                        {initials(employee.name) || employee.name.charAt(0).toUpperCase()}
+                      </span>
                       <span className="truncate">{employee.name}</span>
                       {employee.is_admin && (
-                        <span className="ml-auto text-xs font-medium text-primary whitespace-nowrap">(Admin)</span>
+                        <span className="ml-auto text-[10px] font-mono text-ochre whitespace-nowrap">(Admin)</span>
                       )}
                     </button>
                   </SidebarMenuItem>
                 ))}
                 {localEmployees.length === 0 && (
-                  <p className="px-3 py-1.5 text-sm text-muted-foreground">No employees</p>
+                  <p className="px-3 py-1.5 text-sm text-sidebar-foreground/40">No employees</p>
                 )}
                 {totalEmployeeCount > 30 && (
                   <button
@@ -549,9 +467,9 @@ export function DashboardSidebar({
                       onViewStaff?.();
                       closeMobileNav();
                     }}
-                    className="w-full text-left px-3 py-2 text-xs font-semibold uppercase tracking-wider text-primary rounded hover:bg-sidebar-accent transition-colors"
+                    className="w-full flex items-center gap-1 px-1.5 py-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-ochre rounded-md hover:bg-white/[0.06] transition-colors"
                   >
-                    Show All {totalEmployeeCount} Staff
+                    Show all {totalEmployeeCount} staff <ChevronRight className="size-3" />
                   </button>
                 )}
               </SidebarMenu>
@@ -559,23 +477,6 @@ export function DashboardSidebar({
           )}
         </SidebarGroup>
       </SidebarContent>
-
-      {/* Footer with User Info */}
-      {/* <SidebarFooter className={cn("border-t border-sidebar-border px-4 py-3", collapsed && "px-2")}>
-        <div className={cn("flex items-center gap-3 px-0", collapsed && "justify-center")}>
-          <Avatar className="size-9 shrink-0" title={collapsed ? enterpriseName : undefined}>
-            <AvatarFallback className="text-xs bg-primary/15 text-primary font-semibold">
-              {enterpriseName.charAt(0).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground">Admin</p>
-              <p className="text-xs text-muted-foreground truncate">m@example.com</p>
-            </div>
-          )}
-        </div>
-      </SidebarFooter> */}
     </Sidebar>
   );
 }
