@@ -134,10 +134,6 @@ export default function BranchDetailPage() {
         absentCount={absentCount}
         currentLevel="branch"
         branches={branchData.enterprise?.branches || []}
-        departments={(branchData.branch?.departments || []).map(dept => ({
-          ...dept,
-          branch_id: dept.branch_id || undefined,
-        }))}
         employees={attendanceRows.map(row => ({
           id: row.employee?.id || 0,
           name: row.employee?.name || 'Unknown',

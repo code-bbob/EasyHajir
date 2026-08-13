@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { Building2, Loader2, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default function LoginPage() {
@@ -37,8 +37,7 @@ export default function LoginPage() {
       <div className="relative hidden h-full flex-col col-span-3 bg-muted p-10 text-white lg:flex dark:border-r">
         <div className="absolute inset-0 bg-zinc-900" />
         <div className="relative z-20 flex items-center text-lg font-medium tracking-tight">
-          <Building2 className="mr-2 h-6 w-6" />
-          EziHR
+          <img src="/cropped.png" alt="EziHR" className="h-12 w-auto object-contain" />
         </div>
         <div className='relative text-white top-1/3 text-6xl font-medium'> <p>Human Resources, </p> <p className='text-5xl ml-48'>made effortless !!</p></div>
         <div className="relative z-20 mt-auto">
@@ -54,9 +53,7 @@ export default function LoginPage() {
         <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
           <div className="flex flex-col space-y-2 text-center">
             <div className="flex justify-center mb-2 lg:hidden">
-              <div className="h-10 w-10 bg-primary/10 rounded-full flex items-center justify-center">
-                <Building2 className="h-6 w-6 text-primary" />
-              </div>
+              <img src="/cropped.png" alt="EziHR" className="h-10 w-auto object-contain" />
             </div>
             <h1 className="text-2xl font-semibold tracking-tight">
               Welcome back

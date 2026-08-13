@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AttendanceReportTabs } from '@/components/attendance-report-tabs';
 import { PostAttendanceEventDialog } from '@/components/PostAttendanceEventDialog';
-import { Loader } from 'lucide-react';
+import { Loader, Plus } from 'lucide-react';
 
 type AttendanceRow = DashboardData['attendance_rows'][number];
 
@@ -136,6 +136,7 @@ function AttendanceContent() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [pageSize, setPageSize] = useState(30);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [showAllLoading, setShowAllLoading] = useState(false);
@@ -275,6 +276,9 @@ function AttendanceContent() {
 
         setAttendanceRows(Array.isArray(response?.attendance_rows) ? response.attendance_rows : []);
         setTotalCount(typeof response?.count === 'number' ? response.count : (response?.attendance_rows?.length || 0));
+        if (typeof response?.pagination?.page_size === 'number') {
+          setPageSize(response.pagination.page_size);
+        }
       } catch (err) {
         if (!cancelled) {
           console.error('Failed to load attendance rows:', err);
@@ -391,7 +395,7 @@ function AttendanceContent() {
   }
 
   const rowsSource = showAll ? allAttendanceRows : attendanceRows;
-  const itemsPerPage = 30;
+  const itemsPerPage = pageSize;
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
   const totalPages = Math.max(1, Math.ceil(totalCount / itemsPerPage));
@@ -443,6 +447,7 @@ function AttendanceContent() {
                 initialDateFormat={currentDateFormat}
                 initialDate={attendanceDate}
                 applyLabel="Apply Date"
+                controlsInline
                 onApply={({ startDate: nextDate, dateFormat: nextFormat }) => {
                   setAttendanceDate(nextDate);
                   setCurrentDateFormat(nextFormat);
@@ -480,14 +485,6 @@ function AttendanceContent() {
               </div>
               <div className="flex items-center gap-2">
                 <DateFormatBadge format={currentDateFormat} />
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => setManualPostOpen(true)}
-                  className="rounded-2xl"
-                >
-                  Post Event
-                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -705,6 +702,15 @@ function AttendanceContent() {
               dateFormat={currentDateFormat}
             />
           )}
+
+          <button
+            onClick={() => setManualPostOpen(true)}
+            title="Post Event"
+            aria-label="Post Event"
+            className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
+          >
+            <Plus className="h-7 w-7" />
+          </button>
 
         </div>
       </div>

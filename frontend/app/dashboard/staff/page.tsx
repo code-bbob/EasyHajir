@@ -11,13 +11,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ArrowRight, Building2, ChevronRight, Pencil, Search, ShieldCheck, Users, Loader } from 'lucide-react';
+import { ArrowRight, Building2, ChevronRight, Pencil, Search, Users, Loader } from 'lucide-react';
 
 type StaffItem = {
   id: number;
   employee_code: string;
   name: string;
-  is_active?: boolean;
   branch?: { id: number; name: string } | null;
   department?: { id: number; name: string } | null;
   user?: { is_superuser?: boolean; is_admin?: boolean } | null;
@@ -102,7 +101,6 @@ export default function StaffPage() {
           id: employee.id,
           employee_code: employee.employee_code,
           name: employee.name,
-          is_active: employee.is_active,
           branch: employee.branch ? { id: employee.branch.id, name: employee.branch.name } : null,
           department: employee.department ? { id: employee.department.id, name: employee.department.name } : null,
           user: employee.user,
@@ -144,7 +142,6 @@ export default function StaffPage() {
         id: employee.id,
         employee_code: employee.employee_code,
         name: employee.name,
-        is_active: employee.is_active,
         branch: employee.branch ? { id: employee.branch.id, name: employee.branch.name } : null,
         department: employee.department ? { id: employee.department.id, name: employee.department.name } : null,
         user: employee.user,
@@ -199,7 +196,6 @@ export default function StaffPage() {
   const displayEnd = showAll ? Math.min(filteredEmployees.length, endIndex) : startIndex + paginatedEmployees.length;
 
   const totalEmployees = filteredEmployees.length;
-  const activeEmployees = filteredEmployees.filter((employee) => employee.is_active !== false).length;
   const adminEmployees = filteredEmployees.filter((employee) => employee.user?.is_admin).length;
   const capacityLimit = activeEnterprise?.max_alowed_employees || 0;
   const sourceEmployees = showAll && allEmployees ? allEmployees : employees;
@@ -207,7 +203,7 @@ export default function StaffPage() {
 
   if (loading) {
     return (
-      <div className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full space-y-6">
         <Skeleton className="h-12 w-72" />
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[...Array(4)].map((_, index) => (
@@ -221,7 +217,7 @@ export default function StaffPage() {
   }
 
   return (
-    <div className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full space-y-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
@@ -277,7 +273,7 @@ export default function StaffPage() {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card className="rounded-3xl border-border/60 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Filtered staff</CardTitle>
@@ -286,17 +282,6 @@ export default function StaffPage() {
           <CardContent>
             <div className="text-3xl font-semibold tracking-tight">{totalEmployees}</div>
             <p className="mt-1 text-xs text-muted-foreground">Matches current sidebar selection</p>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-3xl border-border/60 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Active staff</CardTitle>
-            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-semibold tracking-tight">{activeEmployees}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Currently active employees</p>
           </CardContent>
         </Card>
 
@@ -393,7 +378,6 @@ export default function StaffPage() {
                       <TableHead>Code</TableHead>
                       <TableHead>Branch</TableHead>
                       <TableHead>Department</TableHead>
-                      <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -410,7 +394,7 @@ export default function StaffPage() {
                               {employee.name.charAt(0).toUpperCase()}
                             </div>
                             <div>
-                              <div className="font-semibold text-foreground">{employee.name}</div>
+                              <div className="font-semibold text-foreground hover:underline hover:decoration-ochre hover:decoration-2 hover:underline-offset-4">{employee.name}</div>
                               <div className="text-xs text-muted-foreground">
                                 {employee.user?.is_admin || employee.user?.is_superuser ? 'Administrator' : 'Staff member'}
                               </div>
@@ -420,11 +404,6 @@ export default function StaffPage() {
                         <TableCell>{employee.employee_code}</TableCell>
                         <TableCell>{employee.branch?.name || '—'}</TableCell>
                         <TableCell>{employee.department?.name || '—'}</TableCell>
-                        <TableCell>
-                          <Badge variant={employee.is_active === false ? 'secondary' : 'default'} className="rounded-full px-3 py-1">
-                            {employee.is_active === false ? 'Inactive' : 'Active'}
-                          </Badge>
-                        </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button

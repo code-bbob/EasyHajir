@@ -55,13 +55,13 @@ export function Navbar({ title = 'EziHR', subtitle, infoItems = [] }: NavbarProp
 
   return (
     <div className="sticky top-0 z-50 w-full border-b border-line bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="flex h-14 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-10">
+      <div className="flex h-14 mt-3 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-10">
         <div className="flex min-w-0 items-center gap-2">
           <div className="md:hidden">
             <SidebarTrigger aria-label="Toggle navigation" />
           </div>
           <span className="font-mono text-xs text-muted truncate">
-            <b className="text-ink font-semibold">{title}</b>
+            <b className="text-ink text-xl font-bold font-heading italic">{title}</b>
             {displayName && <span className="text-muted"> · Welcome, {displayName}</span>}
           </span>
         </div>
@@ -71,7 +71,7 @@ export function Navbar({ title = 'EziHR', subtitle, infoItems = [] }: NavbarProp
             {infoItems.slice(0, 3).map((item) => (
               <span
                 key={item}
-                className="rounded-full border border-line bg-card px-3 py-1 font-mono text-[11.5px] text-muted"
+                className="rounded-full border border-line bg-card px-3 py-1 font-mono text-[0.71875rem] text-muted"
               >
                 {item}
               </span>

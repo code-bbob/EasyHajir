@@ -89,7 +89,7 @@ class Command(BaseCommand):
         self.stdout.write(f'Branch: {branch.name} (id={branch.id})')
 
         # ── Create departments ─────────────────────────────────────────
-        departments = self._create_departments(enterprise, branch)
+        departments = self._create_departments(enterprise)
 
         # ── Create employees ───────────────────────────────────────────
         employees = self._create_employees(enterprise, branch, departments)
@@ -118,12 +118,11 @@ class Command(BaseCommand):
 
     # ─── Departments ──────────────────────────────────────────────────
 
-    def _create_departments(self, enterprise, branch):
+    def _create_departments(self, enterprise):
         departments = []
         for config in DEPARTMENT_CONFIGS:
             dept, created = Department.objects.get_or_create(
                 enterprise=enterprise,
-                branch=branch,
                 name=config['name'],
                 defaults={
                     'arrival_time': config['arrival'],
@@ -194,7 +193,6 @@ class Command(BaseCommand):
                     branch=branch,
                     department=department,
                     role='employee',
-                    is_active=True,
                     email=f'{first.lower()}.{last.lower()}@digitech.com.np',
                     phone=f'98{random.randint(10000000, 99999999)}',
                 )
@@ -205,11 +203,11 @@ class Command(BaseCommand):
             self.stdout.write(f'  Created {len(new_employees)} new employees')
 
         all_employees = list(
-            Employee.objects.filter(enterprise=enterprise, is_active=True)
+            Employee.objects.filter(enterprise=enterprise)
             .select_related('department', 'branch', 'enterprise')
             .order_by('name')
         )
-        self.stdout.write(f'  Total active employees: {len(all_employees)}')
+        self.stdout.write(f'  Total employees: {len(all_employees)}')
         return all_employees
 
     # ─── Attendance generation ────────────────────────────────────────

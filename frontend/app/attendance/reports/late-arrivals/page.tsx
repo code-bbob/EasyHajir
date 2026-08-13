@@ -13,14 +13,7 @@ import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { DateFormatBadge } from '@/components/DateDisplay';
 import { buildCsv, downloadCsv } from '@/lib/report-export';
 import { buildLateArrivalsPdf } from '@/lib/pdf-export';
-
-function getToday() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+import { getTodayInFormat } from '@/lib/date-utils';
 
 export default function LateArrivalsReport() {
   const { selectedBranchId, selectedDepartmentId } = useFilters();
@@ -28,8 +21,9 @@ export default function LateArrivalsReport() {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [attendanceDate, setAttendanceDate] = useState(getToday());
+  const [attendanceDate, setAttendanceDate] = useState(getTodayInFormat(dateFormat));
   const [currentDateFormat, setCurrentDateFormat] = useState<'ad' | 'bs'>(dateFormat);
+  const [initialized, setInitialized] = useState(false);
 
   const reportLabel = useMemo(() => attendanceDate, [attendanceDate]);
 
@@ -51,8 +45,16 @@ export default function LateArrivalsReport() {
 
   useEffect(() => {
     if (datePrefLoading) return;
+    if (initialized) return;
+    setAttendanceDate(getTodayInFormat(dateFormat));
+    setCurrentDateFormat(dateFormat);
+    setInitialized(true);
+  }, [dateFormat, datePrefLoading, initialized]);
+
+  useEffect(() => {
+    if (datePrefLoading || !initialized) return;
     loadReport();
-  }, [loadReport, datePrefLoading]);
+  }, [loadReport, datePrefLoading, initialized]);
 
   // Update currentDateFormat when enterprise preference changes
   useEffect(() => {
@@ -73,6 +75,7 @@ export default function LateArrivalsReport() {
           initialDateFormat={currentDateFormat}
           initialDate={attendanceDate}
           applyLabel="Apply Date"
+          controlsInline
           onApply={({ startDate: nextDate, dateFormat: nextFormat }) => {
             setAttendanceDate(nextDate);
             setCurrentDateFormat(nextFormat);
@@ -84,7 +87,7 @@ export default function LateArrivalsReport() {
       </header>
 
       <Card className="border-border/60 shadow-sm">
-        <CardHeader className="border-b bg-muted/20">
+        <CardHeader className="border-b">
           <CardTitle className="flex items-center justify-between">
             <span>Late Arrivals</span>
             <div className="flex items-center gap-3">

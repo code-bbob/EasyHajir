@@ -33,12 +33,11 @@ export default function DepartmentDetailPage() {
   const [departmentData, setDepartmentData] = useState<DepartmentDashboardData | null>(null);
 
   useEffect(() => {
-    if (deptId && departmentData?.branch?.id) {
-      setBranch(departmentData.branch.id);
+    if (deptId) {
       setDepartment(parseInt(deptId));
-      router.replace(`/?branch=${departmentData.branch.id}&department=${deptId}`);
+      router.replace(`/?department=${deptId}`);
     }
-  }, [deptId, departmentData, setBranch, setDepartment, router]);
+  }, [deptId, setDepartment, router]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,8 +125,8 @@ export default function DepartmentDetailPage() {
     <SidebarProvider>
       <DashboardSidebar
         enterpriseName={departmentData.enterprise?.name || 'Enterprise'}
-        selectedBranchId={departmentData.branch?.id || null}
-        selectedBranchName={departmentData.branch?.name}
+        selectedBranchId={null}
+        selectedBranchName={null}
         selectedDepartmentId={parseInt(deptId)}
         selectedDepartmentName={departmentName}
         attendanceDate={departmentData?.attendance_date ?? null}
@@ -136,10 +135,6 @@ export default function DepartmentDetailPage() {
         absentCount={absentCount}
         currentLevel="department"
         branches={departmentData.enterprise?.branches || []}
-        departments={(departmentData.branch?.departments || []).map(dept => ({
-          ...dept,
-          branch_id: dept.branch_id || undefined,
-        }))}
         employees={attendanceRows.map(row => ({
           id: row.employee?.id || 0,
           name: row.employee?.name || 'Unknown',
@@ -160,11 +155,7 @@ export default function DepartmentDetailPage() {
         }}
         onClearDepartment={() => {
           clearDepartment();
-          if (departmentData.branch?.id) {
-            router.push(`/dashboard/branch/${departmentData.branch.id}`);
-          } else {
-            router.push('/');
-          }
+          router.push('/');
         }}
         onSelectBranch={(id) => {
           setBranch(id);

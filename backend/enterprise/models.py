@@ -58,7 +58,6 @@ class Branch(models.Model):
 class Department(models.Model):
 
     enterprise = models.ForeignKey(Enterprise, on_delete=models.CASCADE, related_name='departments')
-    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='departments', blank=True, null=True)
     name = models.CharField(max_length=255)
     arrival_time = models.TimeField(default=_time(hour=9, minute=0))
     departure_time = models.TimeField(default=_time(hour=18, minute=0))
@@ -72,11 +71,9 @@ class Department(models.Model):
     
     class Meta:
         ordering = ['name']
-        unique_together = ('enterprise', 'branch', 'name')
+        unique_together = ('enterprise', 'name')
     
     def __str__(self) -> str:
-        if self.branch:
-            return f'{self.name} ({self.branch.name} - {self.enterprise.name})'
         return f'{self.name} ({self.enterprise.name})'
 
 
@@ -119,7 +116,6 @@ class Employee(models.Model):
     phone = models.CharField(max_length=20, blank=True, null=True)
     dob = models.DateField(blank=True, null=True)
     role = models.CharField(choices=[('admin', 'Admin'), ('employee', 'Employee')], default='employee', max_length=20)
-    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     due = models.FloatField(null=True, blank=True)
     is_hourly = models.BooleanField(default=False)

@@ -29,6 +29,7 @@ interface AttendanceDateFilterProps {
   initialStartDate?: string;
   initialEndDate?: string;
   applyLabel?: string;
+  controlsInline?: boolean;
   onApply: (payload: ApplyPayload) => void;
 }
 
@@ -82,7 +83,7 @@ function DateField({
         <span className="truncate text-sm py-2 font-medium leading-none text-foreground">{value || placeholder}</span>
         <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-56 rounded-2xl border-border/70 p-2 shadow-lg">
+      <PopoverContent align="start" className="w-72 rounded-2xl border-border/70 p-2 shadow-lg">
         {dateFormat === 'ad' ? (
           <AdCalendar
             selectedDate={selection.ad}
@@ -114,6 +115,7 @@ export function AttendanceDateFilter({
   initialStartDate,
   initialEndDate,
   applyLabel = 'Apply Filter',
+  controlsInline = false,
   onApply,
 }: AttendanceDateFilterProps) {
   const defaultFormat = initialDateFormat ?? getDateFormatPreference();
@@ -184,14 +186,37 @@ console.log("Yaha bata hokiii",  startSelection, endSelection);
   };
   console.log("ARKO HAIIII", startSelection, endSelection);
 
+  const formatToggle = (
+    <div className="inline-flex w-fit rounded-full border border-border/60 bg-muted/30 p-1 shadow-sm">
+      <Button
+        type="button"
+        size="sm"
+        variant={dateFormat === 'ad' ? 'default' : 'ghost'}
+        onClick={() => handleFormatChange('ad')}
+        className={cn('h-8 rounded-full px-3 text-xs font-medium', dateFormat !== 'ad' && 'text-muted-foreground')}
+      >
+        AD
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={dateFormat === 'bs' ? 'default' : 'ghost'}
+        onClick={() => handleFormatChange('bs')}
+        className={cn('h-8 rounded-full px-3 text-xs font-medium', dateFormat !== 'bs' && 'text-muted-foreground')}
+      >
+        BS
+      </Button>
+    </div>
+  );
+
   return (
     <Card className="w-full rounded-2xl border-border/60 shadow-sm">
-      <CardContent className="pt-4">
-        <div className="flex flex-col gap-4">
-          <div className={cn('flex gap-4 flex-wrap', isSingle ? 'flex-col' : '')}>
+      <CardContent className="pt-4 pb-4">
+        <div className={cn('flex flex-col gap-4', controlsInline && 'lg:flex-row lg:items-end')}>
+          <div className={cn('flex gap-4 flex-wrap', isSingle ? 'flex-col' : '', controlsInline && 'min-w-0 flex-1')}>
             {!isSingle && (
               <>
-                <div className="flex flex-col gap-2">
+                <div className={cn('flex flex-col gap-2', controlsInline && 'min-w-0 flex-1')}>
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">Start Datess</span>
                   <DateField
                     label="Start Date"
@@ -202,7 +227,7 @@ console.log("Yaha bata hokiii",  startSelection, endSelection);
                   />
                 </div>
 
-                <div className="flex flex-col gap-2">
+                <div className={cn('flex flex-col gap-2', controlsInline && 'min-w-0 flex-1')}>
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">End Date</span>
                   <DateField
                     label="End Date"
@@ -216,7 +241,7 @@ console.log("Yaha bata hokiii",  startSelection, endSelection);
             )}
 
             {isSingle && (
-              <div className="flex flex-col gap-2">
+              <div className={cn('flex flex-col gap-2', controlsInline && 'min-w-0 flex-1')}>
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">Date</span>
                 <DateField
                   label="Date"
@@ -229,31 +254,21 @@ console.log("Yaha bata hokiii",  startSelection, endSelection);
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <Button type="button" onClick={handleApply} className="h-9 rounded-full px-5 font-medium">
-              {applyLabel}
-            </Button>
-            <div className="inline-flex w-fit rounded-full border border-border/60 bg-muted/30 p-1 shadow-sm">
-              <Button
-                type="button"
-                size="sm"
-                variant={dateFormat === 'ad' ? 'default' : 'ghost'}
-                onClick={() => handleFormatChange('ad')}
-                className={cn('h-8 rounded-full px-3 text-xs font-medium', dateFormat !== 'ad' && 'text-muted-foreground')}
-              >
-                AD
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={dateFormat === 'bs' ? 'default' : 'ghost'}
-                onClick={() => handleFormatChange('bs')}
-                className={cn('h-8 rounded-full px-3 text-xs font-medium', dateFormat !== 'bs' && 'text-muted-foreground')}
-              >
-                BS
+          {controlsInline ? (
+            <div className="flex shrink-0 items-center gap-3">
+              {formatToggle}
+              <Button type="button" onClick={handleApply} className="h-9 rounded-full px-5 font-medium">
+                {applyLabel}
               </Button>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <Button type="button" onClick={handleApply} className="h-9 rounded-full px-5 font-medium">
+                {applyLabel}
+              </Button>
+              {formatToggle}
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

@@ -3,24 +3,21 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 import { AddDepartmentModal } from '@/components/AddDepartmentModal';
-import { AddEmployeeModal } from '@/components/AddEmployeeModal';
 import { DateFormatPreferences } from '@/components/DateFormatPreferences';
 import { HolidayManager } from '@/components/HolidayManager';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Building2, CalendarDays } from 'lucide-react';
 
 export default function SettingsPage() {
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
-  const [devices, setDevices] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddDept, setShowAddDept] = useState(false);
-  const [showAddEmp, setShowAddEmp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingDeptId, setEditingDeptId] = useState<number | null>(null);
   const [deptForm, setDeptForm] = useState<Record<string, any>>({});
-  const [syncingEmployeeId, setSyncingEmployeeId] = useState<number | null>(null);
-  const [deviceSelections, setDeviceSelections] = useState<Record<number, string>>({});
+  const [activeTab, setActiveTab] = useState('departments');
 
   useEffect(() => {
     loadData();
@@ -32,10 +29,6 @@ export default function SettingsPage() {
     try {
       const h = await apiClient.enterprise.hierarchy();
       setHierarchy(h.enterprises || []);
-      const e = await apiClient.employees.list();
-      setEmployees(e.results || e.employees || []);
-      const d = await apiClient.biometric.listDevices();
-      setDevices(d.devices || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -47,10 +40,9 @@ export default function SettingsPage() {
 
   const handleDeptEdit = (department: any) => {
     setEditingDeptId(department.id);
-  
+
     setDeptForm({
       name: department.name,
-      branch_id: department.branch?.id || '',
       arrival_time: department.arrival_time?.slice(0, 5) || '',
       departure_time: department.departure_time?.slice(0, 5) || '',
     });
@@ -60,11 +52,10 @@ export default function SettingsPage() {
     try {
       await apiClient.enterprise.updateDepartment(departmentId, {
         name: deptForm.name,
-        branch_id: deptForm.branch_id || null,
         arrival_time: deptForm.arrival_time?.slice(0, 5) || null,
         departure_time: deptForm.departure_time?.slice(0, 5) || null,
       });
-  
+
       setEditingDeptId(null);
       await loadData();
     } catch (err) {
@@ -82,60 +73,13 @@ export default function SettingsPage() {
     }
   };
 
-  const handleEmployeeAssign = async (employeeId: number, updates: Record<string, any>) => {
-    try {
-      await apiClient.employees.update(employeeId, updates);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleEmployeeDelete = async (employeeId: number) => {
-    if (!confirm('Delete this employee and linked user account?')) return;
-    try {
-      await apiClient.employees.delete(employeeId);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSyncEmployee = async (employeeId: number) => {
-    const deviceId = deviceSelections[employeeId];
-    if (!deviceId) {
-      setError('Please select a device to sync to');
-      return;
-    }
-    setSyncingEmployeeId(employeeId);
-    try {
-      // Find the device's serial number from the selected device ID
-      const selectedDevice = devices.find(d => String(d.id) === String(deviceId));
-      if (!selectedDevice) {
-        throw new Error('Selected device not found');
-      }
-      await apiClient.employees.syncToDevice(employeeId, selectedDevice.serial_number);
-      setDeviceSelections((prev) => {
-        const updated = { ...prev };
-        delete updated[employeeId];
-        return updated;
-      });
-      setSyncingEmployeeId(null);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to sync employee');
-      setSyncingEmployeeId(null);
-    }
-  };
-
   return (
     <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div>
         <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-        <div className="flex gap-2">
-          <Button onClick={() => setShowAddDept(true)} variant="outline">Add Department</Button>
-          <Button onClick={() => setShowAddEmp(true)}>Add Employee</Button>
-        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Manage your enterprise&apos;s departments, working days, and preferences.
+        </p>
       </div>
 
       {error && (
@@ -144,246 +88,126 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Departments</h2>
-        {loading && (
-          <div className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">Loading departments...</div>
-        )}
-        {!loading && (!userEnterprise || (userEnterprise.departments || []).length === 0) && (
-          <div className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">No departments found.</div>
-        )}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="mb-6 flex w-full items-center justify-start gap-1 overflow-x-auto rounded-xl border bg-muted/50 p-1 sm:w-fit">
+          <TabsTrigger value="departments" className="gap-1.5 rounded-lg px-4 py-1.5">
+            <Building2 className="size-4" />
+            Departments
+          </TabsTrigger>
+          <TabsTrigger value="holidays" className="gap-1.5 rounded-lg px-4 py-1.5">
+            <CalendarDays className="size-4" />
+            Working Days &amp; Holidays
+          </TabsTrigger>
+          <TabsTrigger value="preferences" className="gap-1.5 rounded-lg px-4 py-1.5">
+            <CalendarDays className="size-4" />
+            Preferences
+          </TabsTrigger>
+        </TabsList>
 
-        <div className="space-y-3">
-          {(userEnterprise?.departments || []).map((dept) => (
-            <Card key={dept.id} className="border-border/60">
-              <CardContent className="p-4 flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium text-base truncate">
-                    {dept.name}
-                    {dept.branch?.name ? ` — ${dept.branch.name}` : ''}
-                  </div>
-                  {editingDeptId === dept.id ? (
-                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                      <div className='flex flex-col'>
-                        <label>Department Name:</label>
-                      <input
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                        value={deptForm.name}
-                        onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
-                        placeholder="Department name"
-                      />
-                      </div>
-                      <div className='flex flex-col'>
-                        <label>Arrival Time:</label>
-                      <input
-                        type="time"
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                        value={deptForm.arrival_time || ''}
-                        onChange={(e) => setDeptForm({ ...deptForm, arrival_time: e.target.value })}
-                      />
-                      </div>
-                      <div className='flex flex-col'>
-                        <label>Departure Time:</label>
-                      <input
-                        type="time"
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                        value={deptForm.departure_time || ''}
-                        onChange={(e) => setDeptForm({ ...deptForm, departure_time: e.target.value })}
-                      />
-                      </div>
-                      <div className='flex flex-col'>
-                        <label>Branch:</label>
-                      <select
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                        value={deptForm.branch_id || ''}
-                        onChange={(e) => setDeptForm({ ...deptForm, branch_id: e.target.value })}
-                      >
-                        <option value="">No branch</option>
-                        {(userEnterprise?.branches || []).map((branch) => (
-                          <option key={branch.id} value={branch.id}>{branch.name}</option>
-                        ))}
-                      </select>
-                      </div>
-                      </div>
-                  ) : (
-                    <div className="text-sm text-muted-foreground mt-1">
-                      Arrival: {(dept as any).arrival_time || '09:00'} — Departure: {(dept as any).departure_time || '18:00'}
-                    </div>
-                  )}
-                </div>
+        <TabsContent value="departments" className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-semibold tracking-tight">Departments</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Organize staff into departments with their own working hours.
+              </p>
+            </div>
+            <Button onClick={() => setShowAddDept(true)} variant="outline">Add Department</Button>
+          </div>
 
-                <div className="flex gap-2 shrink-0">
-                  {editingDeptId === dept.id ? (
-                    <>
-                      <Button size="sm" onClick={() => handleDeptSave(dept.id)}>Save</Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditingDeptId(null)}>Cancel</Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button size="sm" variant="outline" onClick={() => handleDeptEdit(dept)}>Edit</Button>
-                      <Button size="sm" variant="destructive" onClick={() => handleDeptDelete(dept.id)}>Delete</Button>
-                    </>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </section>
+          {loading && (
+            <div className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">Loading departments...</div>
+          )}
+          {!loading && (!userEnterprise || (userEnterprise.departments || []).length === 0) && (
+            <div className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">No departments found.</div>
+          )}
 
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Working Days &amp; Holidays</h2>
-        <HolidayManager />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Employees</h2>
-        <div className="space-y-3">
-          {employees.map((emp) => (
-            <Card key={emp.id} className="border-border/60">
-              <CardContent className="p-4 space-y-4">
-                <div className="flex items-start justify-between gap-4">
+          <div className="space-y-3">
+            {(userEnterprise?.departments || []).map((dept) => (
+              <Card key={dept.id} className="border-border/60">
+                <CardContent className="p-4 flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium text-base truncate">{emp.name} — {emp.employee_code}</div>
-                    <div className="text-sm text-muted-foreground mt-1">
-                      Branch: {emp.branch?.name || '—'} — Department: {emp.department?.name || '—'}
+                    <div className="font-medium text-base truncate">
+                      {dept.name}
                     </div>
-                    <div className="text-sm text-muted-foreground mt-1">
-                      Arrival: {emp.arrival_time?.slice(0, 5) || '09:00'} — Departure: {emp.departure_time?.slice(0, 5) || '18:00'}
-                    </div>
+                    {editingDeptId === dept.id ? (
+                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        <div className='flex flex-col'>
+                          <label>Department Name:</label>
+                        <input
+                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          value={deptForm.name}
+                          onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
+                          placeholder="Department name"
+                        />
+                        </div>
+                        <div className='flex flex-col'>
+                          <label>Arrival Time:</label>
+                        <input
+                          type="time"
+                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          value={deptForm.arrival_time || ''}
+                          onChange={(e) => setDeptForm({ ...deptForm, arrival_time: e.target.value })}
+                        />
+                        </div>
+                        <div className='flex flex-col'>
+                          <label>Departure Time:</label>
+                        <input
+                          type="time"
+                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          value={deptForm.departure_time || ''}
+                          onChange={(e) => setDeptForm({ ...deptForm, departure_time: e.target.value })}
+                        />
+                        </div>
+                        </div>
+                    ) : (
+                      <div className="text-sm text-muted-foreground mt-1">
+                        Arrival: {(dept as any).arrival_time || '09:00'} — Departure: {(dept as any).departure_time || '18:00'}
+                      </div>
+                    )}
                   </div>
 
-                  <Button size="sm" variant="destructive" onClick={() => handleEmployeeDelete(emp.id)}>Delete</Button>
-                </div>
+                  <div className="flex gap-2 shrink-0">
+                    {editingDeptId === dept.id ? (
+                      <>
+                        <Button size="sm" onClick={() => handleDeptSave(dept.id)}>Save</Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditingDeptId(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => handleDeptEdit(dept)}>Edit</Button>
+                        <Button size="sm" variant="destructive" onClick={() => handleDeptDelete(dept.id)}>Delete</Button>
+                      </>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
 
-                {/* Organization Assignment Row */}
-                <div className="flex flex-col md:flex-row md:gap-8 gap-4 md:items-center">
-                  <div >
-                  <p className='ml-1'> Assign to Branch:</p>
-                  <select
-                    defaultValue={emp.branch?.id || ''}
-                    onChange={(e) => handleEmployeeAssign(emp.id, { branch_id: e.target.value || null })}
-                    className="h-9 rounded-md border border-input bg-background px-3 text-sm min-w-[180px]"
-                    >
-                    <option value="">No branch</option>
-                    {(userEnterprise?.branches || []).map((branch) => (
-                      <option key={branch.id} value={branch.id}>{branch.name}</option>
-                    ))}
-                  </select>
-                    </div>
-                  <div>
-                  <p className='ml-1'> Assign to Department:</p>
-                  <select
-                    defaultValue={emp.department?.id || ''}
-                    onChange={(e) => handleEmployeeAssign(emp.id, { department_id: e.target.value || null })}
-                    className="h-9 rounded-md border border-input bg-background px-3 text-sm min-w-[260px]"
-                    >
-                    <option value="">No department</option>
-                    {(userEnterprise?.departments || []).map((department) => (
-                      <option key={department.id} value={department.id}>
-                        {department.name}{department.branch?.name ? ` (${department.branch.name})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                    </div>
+        <TabsContent value="holidays" className="space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Working Days &amp; Holidays</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Configure which days count as working days and manage holidays.
+            </p>
+          </div>
+          <HolidayManager />
+        </TabsContent>
 
-                {/* Employee Working Hours Row */}
-                <div className="">
-                  <p className="text-sm font-medium min-w-[130px]">Working hours:</p>
-                  <input
-                    type="time"
-                    defaultValue={emp.arrival_time?.slice(0, 5) || ''}
-                    onBlur={(e) => {
-                      const value = e.target.value?.slice(0, 5);
-                      if (value) {
-                        void handleEmployeeAssign(emp.id, { arrival_time: value });
-                      }
-                    }}
-                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  />
-                  <span className="text-sm mx-4 text-muted-foreground">to</span>
-                  <input
-                    type="time"
-                    defaultValue={emp.departure_time?.slice(0, 5) || ''}
-                    onBlur={(e) => {
-                      const value = e.target.value?.slice(0, 5);
-                      if (value) {
-                        void handleEmployeeAssign(emp.id, { departure_time: value });
-                      }
-                    }}
-                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  />
-                </div>
-
-                {/* Employee Pay Rate Row */}
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-2 text-sm font-medium min-w-[130px]">
-                    <input
-                      type="checkbox"
-                      defaultChecked={emp.is_hourly}
-                      onChange={(e) =>
-                        handleEmployeeAssign(emp.id, { is_hourly: e.target.checked })
-                      }
-                      className="size-4"
-                    />
-                    Paid by the hour
-                  </label>
-                  {emp.is_hourly ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-muted-foreground">Hourly rate (NRs):</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        defaultValue={emp.hourly_rate ?? ''}
-                        onBlur={(e) => {
-                          if (e.target.value) {
-                            void handleEmployeeAssign(emp.id, { hourly_rate: e.target.value });
-                          }
-                        }}
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm w-[110px]"
-                        placeholder="150"
-                      />
-                      <span className="text-sm text-muted-foreground">Overtime rate (NRs):</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        defaultValue={emp.overtime_rate ?? ''}
-                        onBlur={(e) => {
-                          if (e.target.value) {
-                            void handleEmployeeAssign(emp.id, { overtime_rate: e.target.value });
-                          }
-                        }}
-                        className="h-9 rounded-md border border-input bg-background px-3 text-sm w-[110px]"
-                        placeholder="Defaults to hourly rate"
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        Applied on off-days and holidays.
-                      </span>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      Monthly employee — not paid by the hour.
-                    </p>
-                  )}
-                </div>
-                </div>
-
-             </CardContent>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      {/* Date Format Preferences Section */}
-      {/* <section className="mb-8">
-        <h2 className="text-2xl font-bold mb-4">Preferences</h2>
-        <DateFormatPreferences />
-      </section>  */}
+        <TabsContent value="preferences" className="space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Preferences</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Configure enterprise-wide date formatting preferences.
+            </p>
+          </div>
+          <DateFormatPreferences />
+        </TabsContent>
+      </Tabs>
 
       <AddDepartmentModal isOpen={showAddDept} onClose={() => setShowAddDept(false)} onSuccess={() => { setShowAddDept(false); loadData(); }} />
-      <AddEmployeeModal isOpen={showAddEmp} onClose={() => setShowAddEmp(false)} onSuccess={() => { setShowAddEmp(false); loadData(); }} />
     </div>
   );
 }

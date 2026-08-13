@@ -196,7 +196,6 @@ export interface DashboardStats {
 export interface DepartmentSummary {
   id: number;
   name: string;
-  branch_id: number | null;
   stats: DashboardStats;
   attendance_rows?: AttendanceRow[];
 }
@@ -205,7 +204,7 @@ export interface BranchSummary {
   id: number;
   name: string;
   stats: DashboardStats;
-  departments: DepartmentSummary[];
+  departments?: DepartmentSummary[];
 }
 
 export interface EnterpriseSummary {
@@ -237,11 +236,6 @@ export interface DepartmentDashboardData {
     id: number;
     name: string;
     branches: Array<{ id: number; name: string }>;
-  };
-  branch?: {
-    id: number;
-    name: string;
-    departments: Array<{ id: number; name: string; branch_id?: number | null }>;
   };
   attendance_date: string;
 }
@@ -336,7 +330,6 @@ export interface EnterpriseHierarchyItem {
   departments: Array<{
     id: number;
     name: string;
-    branch: EnterpriseBranchDepartment | null;
     arrival_time?: string | null;
     departure_time?: string | null;
     created_at?: string;
@@ -619,7 +612,7 @@ class ApiClient {
         body: JSON.stringify(data),
       }),
 
-    createDepartment: (data: { name: string; branch_id?: number | null; enterprise_id?: number; arrival_time?: string | null; departure_time?: string | null }) =>
+    createDepartment: (data: { name: string; enterprise_id?: number; arrival_time?: string | null; departure_time?: string | null }) =>
       this.request<any>('/enterprise/api/departments/', {
         method: 'POST',
         body: JSON.stringify(data),

@@ -111,7 +111,7 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
         <button
           type="button"
           onClick={goToCurrentMonth}
-          className="text-xs font-semibold text-foreground min-w-fit"
+          className="text-sm font-semibold text-foreground min-w-fit"
         >
           {AD_MONTH_NAMES[month]} {year}
         </button>
@@ -127,7 +127,7 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
       <div className="bg-background rounded-lg p-2">
         <div className="grid grid-cols-7 gap-1 text-center mb-1">
           {AD_WEEK_DAYS.map((day) => (
-            <div key={day} className="w-7 h-6 flex items-center justify-center text-[0.65rem] font-medium text-muted-foreground/70">
+            <div key={day} className="w-8 h-6 flex items-center justify-center text-xs font-medium text-muted-foreground/70">
               {day}
             </div>
           ))}
@@ -136,7 +136,7 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell, index) => {
             if (cell === null) {
-              return <div key={`empty-${index}`} className="w-7 h-7" />
+              return <div key={`empty-${index}`} className="w-8 h-8" />
             }
 
             const isToday = today.year === year && today.month === month && today.date === cell
@@ -146,7 +146,7 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
               selectedParts?.day === cell
 
             const baseClass =
-              "w-7 h-7 flex items-center justify-center text-xs font-medium rounded-md cursor-pointer transition-colors select-none"
+              "w-8 h-8 flex items-center justify-center text-sm font-medium rounded-md cursor-pointer transition-colors select-none"
             const stateClass =
               isToday
                 ? "bg-primary/90 text-primary-foreground font-semibold"

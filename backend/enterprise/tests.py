@@ -14,8 +14,8 @@ class EmployeeDetailAPITests(TestCase):
 		self.enterprise = Enterprise.objects.create(name='Acme HR')
 		self.branch_a = Branch.objects.create(enterprise=self.enterprise, name='Head Office')
 		self.branch_b = Branch.objects.create(enterprise=self.enterprise, name='Remote Office')
-		self.department_a = Department.objects.create(enterprise=self.enterprise, branch=self.branch_a, name='Operations')
-		self.department_b = Department.objects.create(enterprise=self.enterprise, branch=self.branch_b, name='Support')
+		self.department_a = Department.objects.create(enterprise=self.enterprise, name='Operations')
+		self.department_b = Department.objects.create(enterprise=self.enterprise, name='Support')
 
 		self.user = User.objects.create_user(
 			username='admin',
@@ -32,7 +32,6 @@ class EmployeeDetailAPITests(TestCase):
 			employee_code='EMP001',
 			name='Admin User',
 			role='admin',
-			is_active=True,
 		)
 
 		self.client = APIClient()
@@ -46,7 +45,6 @@ class EmployeeDetailAPITests(TestCase):
 				'employee_code': 'EMP099',
 				'branch_id': self.branch_b.id,
 				'department_id': self.department_b.id,
-				'is_active': False,
 			},
 			format='json',
 		)
@@ -59,10 +57,9 @@ class EmployeeDetailAPITests(TestCase):
 		self.assertEqual(self.employee.employee_code, 'EMP099')
 		self.assertEqual(self.employee.branch_id, self.branch_b.id)
 		self.assertEqual(self.employee.department_id, self.department_b.id)
-		self.assertFalse(self.employee.is_active)
 		self.assertEqual(self.user.name, 'Updated Name')
 
-	def test_rejects_mismatched_department_branch(self):
+	def test_department_assignment_independent_of_branch(self):
 		response = self.client.put(
 			f'/enterprise/api/employees/{self.employee.id}/',
 			{
@@ -72,8 +69,10 @@ class EmployeeDetailAPITests(TestCase):
 			format='json',
 		)
 
-		self.assertEqual(response.status_code, 400)
-		self.assertIn('Department does not belong to the selected branch', str(response.data))
+		self.assertEqual(response.status_code, 200)
+		self.employee.refresh_from_db()
+		self.assertEqual(self.employee.branch_id, self.branch_b.id)
+		self.assertEqual(self.employee.department_id, self.department_a.id)
 
 	def test_update_employee_pay_fields(self):
 		response = self.client.put(
@@ -139,7 +138,6 @@ class EmployeeCreateAndSyncAPITests(TestCase):
 			employee_code='EMP001',
 			name='Admin User',
 			role='admin',
-			is_active=True,
 		)
 		self.device = BiometricDevice.objects.create(
 			enterprise=self.enterprise,

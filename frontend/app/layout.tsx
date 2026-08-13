@@ -28,6 +28,9 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "EziHR - Attendance Management",
   description: "Employee attendance tracking and management system",
+  icons: {
+    icon: "/cropped.png",
+  },
 };
 
 export default function RootLayout({

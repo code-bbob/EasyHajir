@@ -65,7 +65,7 @@ export default function MonthlySummaryPage() {
 
   useEffect(() => {
     if (datePrefLoading) return;
-    if (initializedRange && currentDateFormat === dateFormat) return;
+    if (initializedRange) return;
 
     const initialBounds = getMonthBoundsForFormat(dateFormat);
     setStartDate(initialBounds.startDate);
@@ -247,6 +247,7 @@ export default function MonthlySummaryPage() {
             initialStartDate={startDate}
             initialEndDate={endDate}
             applyLabel="Apply Range"
+            controlsInline
             onApply={({ startDate: nextStart, endDate: nextEnd, dateFormat: nextFormat }) => {
               setStartDate(nextStart);
               setEndDate(nextEnd);
@@ -259,7 +260,7 @@ export default function MonthlySummaryPage() {
       </div>
 
       <Card className="w-full min-w-0 border-border/60 shadow-sm">
-        <CardHeader className="border-b bg-muted/20">
+        <CardHeader className="border-b">
           <CardTitle className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <span>Monthly Summary</span>
             <div className="flex items-center gap-3">
@@ -289,7 +290,7 @@ export default function MonthlySummaryPage() {
             <div className="w-full overflow-x-auto">
               <div className="min-w-max px-2">
                 <Table className="w-max min-w-full">
-                  <TableHeader className="bg-background">
+                  <TableHeader>
                     <TableRow>
                       <TableHead className="w-20">S.N.</TableHead>
                       <TableHead>Employee</TableHead>

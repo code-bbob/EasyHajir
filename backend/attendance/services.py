@@ -401,7 +401,7 @@ def record_device_event(
 
 def build_dashboard_rows(attendance_date=None, branch_id=None, department_id=None, enterprise_id=None):
     attendance_date = attendance_date or timezone.localdate()
-    employees = Employee.objects.filter(is_active=True)
+    employees = Employee.objects.all()
     if enterprise_id:
         employees = employees.filter(enterprise_id=enterprise_id)
     if branch_id:
@@ -458,7 +458,7 @@ def build_dashboard_rows(attendance_date=None, branch_id=None, department_id=Non
 
 
 def get_filtered_employees_queryset(branch_id=None, department_id=None, enterprise_id=None):
-    employees = Employee.objects.filter(is_active=True)
+    employees = Employee.objects.all()
     if enterprise_id:
         employees = employees.filter(enterprise_id=enterprise_id)
     if branch_id:

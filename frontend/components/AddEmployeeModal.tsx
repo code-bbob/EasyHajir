@@ -90,14 +90,7 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
   }, [isOpen]);
 
   const branchOptions = userEnterprise?.branches || [];
-  const departmentOptions = useMemo(() => {
-    if (!userEnterprise) return [];
-    if (!formData.branch_id) return userEnterprise.departments;
-    return userEnterprise.departments.filter((department) => {
-      const branchId = department.branch?.id;
-      return branchId ? String(branchId) === formData.branch_id : true;
-    });
-  }, [userEnterprise, formData.branch_id]);
+  const departmentOptions = userEnterprise?.departments || [];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -408,7 +401,6 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
                     {departmentOptions.map((department) => (
                       <option key={department.id} value={department.id}>
                         {department.name}
-                        {department.branch?.name ? ` (${department.branch.name})` : ''}
                       </option>
                     ))}
                   </select>

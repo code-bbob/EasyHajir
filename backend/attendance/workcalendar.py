@@ -95,6 +95,51 @@ def is_working_day_for_enterprise(enterprise, day) -> bool:
     return True
 
 
+def holiday_dates_for_range(enterprise, start, end) -> set:
+    """Return the set of dates that are holidays for the enterprise within [start, end] (inclusive).
+
+    Performs exactly one query regardless of the size of the range, unlike the
+    per-date ``holiday_for`` helper used by ``is_working_day``.
+    """
+    if enterprise is None:
+        return set()
+    holiday_dates = set()
+    for holiday in Holiday.objects.filter(enterprise=enterprise):
+        if holiday.repeats_yearly:
+            year = start.year
+            while year <= end.year:
+                try:
+                    candidate = _date(year, holiday.date.month, holiday.date.day)
+                except ValueError:
+                    year += 1
+                    continue
+                if start <= candidate <= end:
+                    holiday_dates.add(candidate)
+                year += 1
+        else:
+            if start <= holiday.date <= end:
+                holiday_dates.add(holiday.date)
+    return holiday_dates
+
+
+def make_working_day_checker(enterprise, start, end):
+    """Build a fast ``(employee, day) -> bool`` checker for a date range.
+
+    All holiday data for the range is loaded in a single query up front, so
+    calling the returned function does zero DB work. Prefer this over calling
+    ``is_working_day`` in hot loops (e.g. monthly report matrices), which runs
+    two queries per (employee, day) pair.
+    """
+    holiday_dates = holiday_dates_for_range(enterprise, start, end)
+
+    def checker(employee, day) -> bool:
+        if day.weekday() not in get_working_days_for(employee):
+            return False
+        return day not in holiday_dates
+
+    return checker
+
+
 def holiday_between(enterprise, start, end) -> list[dict]:
     """Return holiday dicts for the enterprise within [start, end] (inclusive).
 

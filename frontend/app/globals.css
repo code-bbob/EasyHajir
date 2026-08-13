@@ -84,8 +84,9 @@
   --primary-foreground: #FDFBF7;
   --secondary: #F1ECE0;
   --secondary-foreground: #221E17;
-  --muted: #F1ECE0;
+  --muted: #7C7460;
   --muted-foreground: #7C7460;
+  --muted-background: #F1ECE0;
   --accent: #EFE2C4;
   --accent-foreground: #221E17;
   --destructive: #8C3F30;
@@ -165,6 +166,7 @@
   }
   html {
     @apply font-sans;
+    font-size: 17px;
   }
 }
 

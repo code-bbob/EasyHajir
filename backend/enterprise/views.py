@@ -103,18 +103,11 @@ class DepartmentCreateAPIView(APIView):
 
     def post(self, request):
         name = request.data.get('name')
-        branch_id = request.data.get('branch_id')
         enterprise = _resolve_user_enterprise(request.user)
         if enterprise is None:
             return Response({'error': 'No enterprise is mapped to this user'}, status=HTTP_403_FORBIDDEN)
 
-        branch = None
-        if branch_id:
-            branch = Branch.objects.filter(id=branch_id, enterprise=enterprise).first()
-            if branch is None:
-                return Response({'error': 'Branch not found for your enterprise'}, status=HTTP_404_NOT_FOUND)
-
-        department = Department.objects.create(enterprise=enterprise, branch=branch, name=name)
+        department = Department.objects.create(enterprise=enterprise, name=name)
         return Response({'message': 'Department created successfully', 'department': DepartmentSerializer(department).data}, status=HTTP_201_CREATED)
 
 class CreateEmployeeAPIView(APIView):
@@ -212,7 +205,6 @@ class EmployeeDetailAPIView(APIView):
         department_id = request.data.get('department_id')
         arrival_time = request.data.get('arrival_time')
         departure_time = request.data.get('departure_time')
-        is_active = request.data.get('is_active')
         is_hourly = request.data.get('is_hourly')
         hourly_rate = request.data.get('hourly_rate')
         overtime_rate = request.data.get('overtime_rate')
@@ -241,7 +233,6 @@ class EmployeeDetailAPIView(APIView):
         if branch_id is not None:
             if branch_id in ('', None, False):
                 branch = None
-                department = None
             else:
                 branch = Branch.objects.filter(id=branch_id, enterprise=enterprise).first()
                 if branch is None:
@@ -254,15 +245,6 @@ class EmployeeDetailAPIView(APIView):
                 department = Department.objects.filter(id=department_id, enterprise=enterprise).first()
                 if department is None:
                     return Response({'error': 'Department not found for your enterprise'}, status=HTTP_404_NOT_FOUND)
-
-        if branch is not None and department is not None and department.branch_id and department.branch_id != branch.id:
-            return Response({'error': 'Department does not belong to the selected branch'}, status=HTTP_400_BAD_REQUEST)
-
-        if is_active is not None:
-            if isinstance(is_active, str):
-                employee.is_active = is_active.lower() in ('1', 'true', 'yes', 'on')
-            else:
-                employee.is_active = bool(is_active)
 
         if is_hourly is not None:
             if isinstance(is_hourly, str):
@@ -372,21 +354,11 @@ class DepartmentDetailAPIView(APIView):
             return Response({'error': 'You can only update departments for your enterprise'}, status=HTTP_403_FORBIDDEN)
 
         name = request.data.get('name')
-        branch_id = request.data.get('branch_id')
         arrival_time = request.data.get('arrival_time')
         departure_time = request.data.get('departure_time')
 
         if name is not None:
             department.name = name
-
-        if branch_id is not None:
-            if branch_id in ('', None, False):
-                department.branch = None
-            else:
-                branch = Branch.objects.filter(id=branch_id, enterprise=department.enterprise).first()
-                if branch is None:
-                    return Response({'error': 'Branch not found for the department enterprise'}, status=HTTP_404_NOT_FOUND)
-                department.branch = branch
 
         # Parse and set working hours if provided (expect 'HH:MM' strings)
         if arrival_time:

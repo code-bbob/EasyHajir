@@ -15,11 +15,9 @@ class BranchSerializer(serializers.ModelSerializer):
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
-    branch = BranchSerializer(read_only=True)
-
     class Meta:
         model = Department
-        fields = ['id', 'name', 'branch', 'arrival_time', 'departure_time', 'working_days', 'created_at']
+        fields = ['id', 'name', 'arrival_time', 'departure_time', 'working_days', 'created_at']
 
 
 class EnterpriseHierarchySerializer(serializers.ModelSerializer):
@@ -125,7 +123,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
         model = Employee
         fields = [
             'id', 'employee_code', 'name', 'avatar', 'email', 'address', 'phone', 'dob',
-            'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'is_active', 'created_at',
+            'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'created_at',
             'due', 'is_hourly', 'hourly_rate', 'overtime_rate',
         ]
         read_only_fields = ['id', 'created_at']
@@ -152,7 +150,6 @@ class EmployeeCreateSerializer(serializers.Serializer):
     enterprise_id = serializers.IntegerField(required=True)
     branch_id = serializers.IntegerField(required=True)
     department_id = serializers.IntegerField(required=False, allow_null=True)
-    is_active = serializers.BooleanField(required=False, default=True)
     is_hourly = serializers.BooleanField(required=False, default=False)
     hourly_rate = serializers.FloatField(required=False, allow_null=True)
     overtime_rate = serializers.FloatField(required=False, allow_null=True)
@@ -192,8 +189,6 @@ class EmployeeCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'department_id': 'Department not found.'})
             if department.enterprise_id != enterprise.id:
                 raise serializers.ValidationError({'department_id': 'Department does not belong to the selected enterprise.'})
-            if department.branch_id and department.branch_id != branch.id:
-                raise serializers.ValidationError({'department_id': 'Department does not belong to the selected branch.'})
 
         attrs['enterprise'] = enterprise
         attrs['branch'] = branch
@@ -215,7 +210,6 @@ class EmployeeCreateSerializer(serializers.Serializer):
         arrival_time = validated_data.pop('arrival_time', None)
         departure_time = validated_data.pop('departure_time', None)
         avatar = validated_data.pop('avatar', None)
-        is_active = validated_data.pop('is_active', True)
         is_hourly = validated_data.pop('is_hourly', False)
         hourly_rate = validated_data.pop('hourly_rate', None)
         overtime_rate = validated_data.pop('overtime_rate', None)
@@ -256,7 +250,6 @@ class EmployeeCreateSerializer(serializers.Serializer):
                 address=address,
                 phone=phone,
                 dob=dob,
-                is_active=is_active,
                 is_hourly=is_hourly,
                 hourly_rate=hourly_rate,
                 overtime_rate=overtime_rate,

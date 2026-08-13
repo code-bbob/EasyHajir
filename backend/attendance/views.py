@@ -91,6 +91,35 @@ def _format_ad_bs(a_date):
     return ad, bs
 
 
+def _late_seconds_for(record):
+    """Late seconds for a DailyAttendance record vs its employee schedule.
+
+    Cheap in-memory equivalent of DailyAttendanceSerializer.get_late_seconds,
+    intended for use in report loops where constructing a full serializer per
+    record is wasteful.
+    """
+    if record is None or not record.first_check_in:
+        return 0
+    from datetime import time as _time
+
+    employee = getattr(record, 'employee', None)
+    arrival_time = getattr(employee, 'arrival_time', None) if employee else None
+    department = getattr(employee, 'department', None) if employee else None
+    if arrival_time is None and department:
+        arrival_time = getattr(department, 'arrival_time', None)
+    if arrival_time is None:
+        arrival_time = _time(hour=9, minute=0)
+
+    from datetime import datetime as _dt
+
+    arrival_dt = _dt.combine(record.attendance_date, arrival_time)
+    if timezone.is_naive(arrival_dt):
+        arrival_dt = timezone.make_aware(arrival_dt, timezone.get_current_timezone())
+    if record.first_check_in <= arrival_dt:
+        return 0
+    return int((record.first_check_in - arrival_dt).total_seconds())
+
+
 def _get_requested_date_format(request: HttpRequest) -> str | None:
     """Return the date format the frontend indicated for the request.
 
@@ -428,7 +457,7 @@ class HierarchicalDashboardAPIView(APIView):
 
     def _build_dashboard_context(self, enterprise, attendance_date):
         employees = list(
-            Employee.objects.filter(enterprise=enterprise, is_active=True)
+            Employee.objects.filter(enterprise=enterprise)
             .select_related('enterprise', 'branch', 'department', 'user')
             .order_by('name', 'employee_code')
         )
@@ -498,7 +527,7 @@ class HierarchicalDashboardAPIView(APIView):
             'stats': build_dashboard_stats(dashboard_context['rows']),
             'branches': [
                 self._build_branch_view(branch, attendance_date, dashboard_context, summarize=True)
-                for branch in enterprise.branches.all().prefetch_related('departments')
+                for branch in enterprise.branches.all()
             ],
             'departments': [
                 self._build_department_view(dept, attendance_date, dashboard_context, summarize=True)
@@ -507,17 +536,12 @@ class HierarchicalDashboardAPIView(APIView):
         }
 
     def _build_branch_view(self, branch, attendance_date, dashboard_context, summarize=False, request=None):
-        departments = branch.departments.all()
         branch_rows = dashboard_context['rows_by_branch'].get(branch.id, [])
         
         view = {
             'id': branch.id,
             'name': branch.name,
             'stats': build_dashboard_stats(branch_rows),
-            'departments': [
-                self._build_department_view(dept, attendance_date, dashboard_context, summarize=summarize)
-                for dept in departments
-            ],
         }
         
         if not summarize:
@@ -536,7 +560,6 @@ class HierarchicalDashboardAPIView(APIView):
         view = {
             'id': department.id,
             'name': department.name,
-            'branch_id': department.branch.id if department.branch else None,
             'stats': build_dashboard_stats(dept_rows),
         }
         
@@ -628,15 +651,6 @@ class DepartmentDashboardAPIView(APIView):
             'attendance_date_bs': _format_ad_bs(attendance_date)[1],
         }
         
-        if department.branch:
-            response_data['branch'] = {
-                'id': department.branch.id,
-                'name': department.branch.name,
-                'departments': [
-                    {'id': d.id, 'name': d.name, 'branch_id': d.branch_id} for d in department.branch.departments.all()
-                ]
-            }
-            
         return Response(response_data)
 
 
@@ -1202,7 +1216,7 @@ class MonthlySummaryAPIView(APIView):
             return Response({'error': 'Employee not found for your enterprise'}, status=404)
 
         # Employees to include
-        employees = Employee.objects.filter(is_active=True, enterprise=enterprise).select_related('department')
+        employees = Employee.objects.filter(enterprise=enterprise).select_related('department__enterprise')
         if branch_id:
             employees = employees.filter(branch_id=branch_id)
         if department_id:
@@ -1224,8 +1238,9 @@ class MonthlySummaryAPIView(APIView):
 
         result = []
         total_days = (end - start).days + 1
-        from .workcalendar import is_working_day, holiday_between
+        from .workcalendar import make_working_day_checker, holiday_between
 
+        is_working_day = make_working_day_checker(enterprise, start, end)
         holiday_list = holiday_between(enterprise, start, end)
         holiday_dates = {h['date']: h['name'] for h in holiday_list}
         days = []
@@ -1260,7 +1275,7 @@ class MonthlySummaryAPIView(APIView):
                         off_day_worked_minutes += int(record.worked_minutes or 0)
             absent_days = total_days - present_days
             absent_working_days = working_day_count - present_working_days
-            late_days = sum(1 for r in records if DailyAttendanceSerializer(r).data.get('late_seconds', 0) > 0)
+            late_days = sum(1 for r in records if _late_seconds_for(r) > 0)
             worked_minutes = sum(int(r.worked_minutes or 0) for r in records)
 
             result.append({
@@ -1351,7 +1366,7 @@ class MonthlySummaryDetailedAPIView(APIView):
         if employee_id and not Employee.objects.filter(id=employee_id, enterprise=enterprise).exists():
             return Response({'error': 'Employee not found for your enterprise'}, status=404)
 
-        employees = Employee.objects.filter(is_active=True, enterprise=enterprise)
+        employees = Employee.objects.filter(enterprise=enterprise).select_related('department__enterprise')
         if branch_id:
             employees = employees.filter(branch_id=branch_id)
         if department_id:
@@ -1389,8 +1404,9 @@ class MonthlySummaryDetailedAPIView(APIView):
         while current_day <= end:
             days.append(current_day)
             current_day += timedelta(days=1)
-        from .workcalendar import is_working_day, holiday_between
+        from .workcalendar import make_working_day_checker, holiday_between
 
+        is_working_day = make_working_day_checker(enterprise, start, end)
         holiday_list = holiday_between(enterprise, start, end)
         holiday_dates = {h['date']: h['name'] for h in holiday_list}
         rows = []

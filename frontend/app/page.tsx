@@ -424,7 +424,7 @@ export default function HomePage() {
   const avgWorkHours = (stats?.average_worked_hours ?? 0).toFixed(1);
 
   const presentPct = totalEmployees ? Math.round((presentCount / totalEmployees) * 100) : 0;
-  const donutCircumference = 2 * Math.PI * 72;
+  const donutCircumference = 2 * Math.PI * 120;
   const presentArc = totalEmployees ? Math.max((presentCount / totalEmployees) * donutCircumference, presentCount > 0 ? 1 : 0) : 0;
   const absentArc = totalEmployees ? Math.max((absentCount / totalEmployees) * donutCircumference, absentCount > 0 ? 1 : 0) : 0;
 
@@ -584,8 +584,8 @@ export default function HomePage() {
     <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-9">
         <div>
-          <h1 className="font-heading text-[40px] font-semibold leading-none tracking-[-0.5px] text-ink">Overview</h1>
-          <p className="font-mono text-xs text-muted mt-2 uppercase tracking-[0.02em]">
+          <h1 className="font-heading text-[2.5rem] font-semibold leading-none tracking-[-0.5px] text-ink">Overview</h1>
+          <p className="font-mono text-xs text-[#7C7460] mt-2 uppercase tracking-[0.02em]">
             Attendance Ledger — {sourceData?.attendance_date ?? dashboardData?.attendance_date ?? 'Today'}
           </p>
         </div>
@@ -651,10 +651,10 @@ export default function HomePage() {
         <div className="bg-card border border-line rounded-xl p-6">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <h2 className="font-heading text-[19px] font-semibold leading-snug text-ink">Attendance Exceptions</h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">Employees who arrived late or left early today</p>
+              <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Attendance Exceptions</h2>
+              <p className="mt-0.5 text-[0.78125rem] text-muted">Employees who arrived late or left early today</p>
             </div>
-            <span className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 font-mono text-[11px] text-muted">
+            <span className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 font-mono text-[0.6875rem] text-muted">
               Today
             </span>
           </div>
@@ -666,12 +666,12 @@ export default function HomePage() {
             >
               <TabsTrigger
                 value="recent"
-                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[13px] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
+                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[0.8125rem] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
               >
                 Recent Activity
                 <span
                   className={cn(
-                    'rounded-[10px] px-1.5 py-px font-mono text-[10.5px]',
+                    'rounded-[10px] px-1.5 py-px font-mono text-[0.65625rem]',
                     exceptionsTab === 'recent' ? 'bg-ochre-soft text-ochre' : 'bg-paper text-muted'
                   )}
                 >
@@ -680,12 +680,12 @@ export default function HomePage() {
               </TabsTrigger>
               <TabsTrigger
                 value="late"
-                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[13px] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
+                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[0.8125rem] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
               >
                 Late Arrivals
                 <span
                   className={cn(
-                    'rounded-[10px] px-1.5 py-px font-mono text-[10.5px]',
+                    'rounded-[10px] px-1.5 py-px font-mono text-[0.65625rem]',
                     exceptionsTab === 'late' ? 'bg-ochre-soft text-ochre' : 'bg-paper text-muted'
                   )}
                 >
@@ -694,12 +694,12 @@ export default function HomePage() {
               </TabsTrigger>
               <TabsTrigger
                 value="early"
-                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[13px] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
+                className="flex items-center gap-1.5 rounded-none px-0 pb-3 pt-1 text-[0.8125rem] text-muted shadow-none after:bottom-0 after:h-[2px] hover:text-ink data-active:bg-transparent data-active:font-semibold data-active:shadow-none data-active:text-ink data-active:after:bg-ochre"
               >
                 Early Departures
                 <span
                   className={cn(
-                    'rounded-[10px] px-1.5 py-px font-mono text-[10.5px]',
+                    'rounded-[10px] px-1.5 py-px font-mono text-[0.65625rem]',
                     exceptionsTab === 'early' ? 'bg-ochre-soft text-ochre' : 'bg-paper text-muted'
                   )}
                 >
@@ -713,13 +713,14 @@ export default function HomePage() {
                 <p className="py-6 text-sm text-muted-foreground">No recent activity yet.</p>
               ) : (
                 <LedgerTable
+                  maxHeight="22rem"
                   head={['Name', 'Event', 'Time']}
                   rows={recentActivities.map((item) => ({
                     key: `${item.id}-${item.eventTime}`,
                     cells: [
                       <span key="name" className="text-ink">{item.name}</span>,
                       <EventBadge key="event" type={item.eventType}>{eventLabel(item.eventType)}</EventBadge>,
-                      <span key="time" className="font-mono text-[12.5px] text-muted">
+                      <span key="time" className="font-mono text-[0.78125rem] text-muted">
                         {new Date(item.eventTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
                       </span>,
                     ],
@@ -737,6 +738,7 @@ export default function HomePage() {
               ) : (
                 <div className="space-y-4">
                   <LedgerTable
+                    maxHeight="22rem"
                     head={['Name', 'Sched', 'Check-In', 'Late']}
                     rows={lateArrivals.map((item, idx) => ({
                       key: `${item.employee?.id}-${idx}`,
@@ -768,6 +770,7 @@ export default function HomePage() {
               ) : (
                 <div className="space-y-4">
                   <LedgerTable
+                    maxHeight="22rem"
                     head={['Name', 'Out', 'Sched', 'Early']}
                     rows={earlyDepartures.map((item, idx) => ({
                       key: `${item.employee?.id}-${idx}`,
@@ -797,36 +800,36 @@ export default function HomePage() {
         <div className="bg-card border border-line rounded-xl p-6">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <h2 className="font-heading text-[19px] font-semibold leading-snug text-ink">Workforce Status</h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">Present vs absent ratio</p>
+              <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Workforce Status</h2>
+              <p className="mt-0.5 text-[0.78125rem] text-muted">Present vs absent ratio</p>
             </div>
           </div>
           <div className="flex flex-col items-center pb-2 pt-1">
-            <div className="relative my-3 mb-6 h-[176px] w-[176px]">
-              <svg width="176" height="176" viewBox="0 0 176 176" className="-rotate-90">
-                <circle cx="88" cy="88" r="72" fill="none" stroke="#EFEBDF" strokeWidth="20" />
+            <div className="relative my-3 mb-6 h-[280px] w-[280px]">
+              <svg width="280" height="280" viewBox="0 0 280 280" className="-rotate-90">
+                <circle cx="140" cy="140" r="120" fill="none" stroke="#EFEBDF" strokeWidth="30" />
                 <circle
-                  cx="88" cy="88" r="72" fill="none" stroke="var(--present)" strokeWidth="20"
-                  strokeDasharray={`${presentArc} 452`} strokeLinecap="butt"
+                  cx="140" cy="140" r="120" fill="none" stroke="var(--present)" strokeWidth="30"
+                  strokeDasharray={`${presentArc} 754`} strokeLinecap="butt"
                 />
                 {absentArc > 0 && (
                   <circle
-                    cx="88" cy="88" r="72" fill="none" stroke="var(--absent)" strokeWidth="20"
-                    strokeDasharray={`${absentArc} 452`} strokeDashoffset={`-${presentArc}`} strokeLinecap="butt"
+                    cx="140" cy="140" r="120" fill="none" stroke="var(--absent)" strokeWidth="30"
+                    strokeDasharray={`${absentArc} 754`} strokeDashoffset={`-${presentArc}`} strokeLinecap="butt"
                   />
                 )}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-mono text-[26px] font-semibold text-ink">{presentPct}%</span>
-                <span className="font-mono text-[10.5px] tracking-[0.06em] text-muted">PRESENT</span>
+                <span className="font-mono text-[2.5rem] font-semibold text-ink">{presentPct}%</span>
+                <span className="font-mono text-[0.875rem] tracking-[0.06em] text-muted">PRESENT</span>
               </div>
             </div>
             <div className="flex gap-6">
-              <div className="flex items-center gap-2 text-[12.5px] text-ink">
+              <div className="flex items-center gap-2 text-[0.78125rem] text-ink">
                 <span className="size-[9px] rounded-[2px] bg-present" />
                 Present <span className="font-mono text-muted">({presentCount})</span>
               </div>
-              <div className="flex items-center gap-2 text-[12.5px] text-ink">
+              <div className="flex items-center gap-2 text-[0.78125rem] text-ink">
                 <span className="size-[9px] rounded-[2px] bg-absent" />
                 Absent <span className="font-mono text-muted">({absentCount})</span>
               </div>
@@ -839,8 +842,8 @@ export default function HomePage() {
       <div className="mt-5 bg-card border border-line rounded-xl p-6">
         <div className="flex items-start justify-between mb-4">
           <div>
-            <h2 className="font-heading text-[19px] font-semibold leading-snug text-ink">Top Contributions</h2>
-            <p className="mt-0.5 text-[12.5px] text-muted">Highest active hours worked today</p>
+            <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Top Contributions</h2>
+            <p className="mt-0.5 text-[0.78125rem] text-muted">Highest active hours worked today</p>
           </div>
         </div>
         <div className="h-[260px] w-full">
@@ -877,8 +880,8 @@ export default function HomePage() {
         <div className="bg-card border border-line rounded-xl p-6">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <h2 className="font-heading text-[19px] font-semibold leading-snug text-ink">Arrivals Podium</h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">Today&apos;s earliest birds, in order of who beat the alarm clock</p>
+              <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Arrivals Podium</h2>
+              <p className="mt-0.5 text-[0.78125rem] text-muted">Today&apos;s earliest birds, in order of who beat the alarm clock</p>
             </div>
           </div>
           {earliestArrivals.length === 0 ? (
@@ -914,7 +917,7 @@ export default function HomePage() {
                     {earliestArrivals.slice(3).map((item, idx) => (
                       <div
                         key={`${item.id}-${idx}`}
-                        className="flex items-center justify-between rounded-md bg-muted/40 px-2 py-1 text-sm"
+                        className="flex items-center justify-between rounded-md even:bg-[#F6F2E9] px-2 py-1 text-sm"
                       >
                         <span className="truncate font-medium">{item.name}</span>
                         <span className="ml-2 shrink-0 font-medium text-emerald-600">
@@ -932,25 +935,25 @@ export default function HomePage() {
         <div className="bg-card border border-line rounded-xl p-6">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <h2 className="font-heading text-[19px] font-semibold leading-snug text-ink">Attendance Roster</h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">Who&apos;s in and who&apos;s not today</p>
+              <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Attendance Roster</h2>
+              <p className="mt-0.5 text-[0.78125rem] text-muted">Who&apos;s in and who&apos;s not today</p>
             </div>
-            <span className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 font-mono text-[11px] text-muted">
+            <span className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 font-mono text-[0.6875rem] text-muted">
               {presentEmployees.length} / {totalEmployees}
             </span>
           </div>
 
           <Tabs defaultValue="present" className="w-full">
-            <TabsList className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-              <TabsTrigger value="present" className="flex items-center gap-1.5 rounded-md text-[13px]">
+            <TabsList className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted/10 p-1">
+              <TabsTrigger value="present" className="flex items-center gap-1.5 rounded-md text-[0.8125rem]">
                 Present Today
-                <span className="rounded-full bg-present-soft px-1.5 py-px font-mono text-[10.5px] text-present">
+                <span className="rounded-full bg-present-soft px-1.5 py-px font-mono text-[0.65625rem] text-present">
                   {presentEmployees.length}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="absent" className="flex items-center gap-1.5 rounded-md text-[13px]">
+              <TabsTrigger value="absent" className="flex items-center gap-1.5 rounded-md text-[0.8125rem]">
                 Absent Today
-                <span className="rounded-full bg-absent-soft px-1.5 py-px font-mono text-[10.5px] text-absent">
+                <span className="rounded-full bg-absent-soft px-1.5 py-px font-mono text-[0.65625rem] text-absent">
                   {absentEmployees.length}
                 </span>
               </TabsTrigger>
@@ -962,7 +965,7 @@ export default function HomePage() {
               ) : (
                 <div className="max-h-[500px] space-y-1.5 overflow-y-auto pr-1">
                   {presentEmployees.map((item) => (
-                    <div key={item.id} className="flex items-center gap-3 rounded-md bg-muted/40 px-2 py-2 text-sm">
+                    <div key={item.id} className="flex items-center gap-3 rounded-md even:bg-[#F6F2E9] px-2 py-2 text-sm">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-present-soft text-xs font-bold text-present">
                         {(item.name || '?').charAt(0).toUpperCase()}
                       </div>
@@ -988,7 +991,7 @@ export default function HomePage() {
               ) : (
                 <div className="max-h-[500px] space-y-1.5 overflow-y-auto pr-1">
                   {absentEmployees.map((item) => (
-                    <div key={item.id} className="flex items-center gap-3 rounded-md bg-muted/40 px-2 py-2 text-sm">
+                    <div key={item.id} className="flex items-center gap-3 rounded-md even:bg-[#F6F2E9] px-2 py-2 text-sm">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-absent-soft text-xs font-bold text-absent">
                         {(item.name || '?').charAt(0).toUpperCase()}
                       </div>
@@ -1025,7 +1028,7 @@ function EventBadge({ type, children }: { type: number; children: React.ReactNod
   return (
     <span
       className={cn(
-        'inline-block rounded-[5px] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-[0.02em]',
+        'inline-block rounded-[5px] px-2 py-0.5 font-mono text-[0.6875rem] font-semibold tracking-[0.02em]',
         styles[type] ?? 'bg-muted text-muted-foreground'
       )}
     >
@@ -1038,21 +1041,24 @@ function LedgerTable({
   head,
   rows,
   right = [],
+  maxHeight,
 }: {
   head: string[];
   rows: { key: string; cells: React.ReactNode[] }[];
   right?: number[];
+  maxHeight?: string;
 }) {
-  return (
-    <table className="mt-2 w-full border-collapse">
+  const table = (
+    <table className="mt-2 w-full border-separate border-spacing-0">
       <thead>
         <tr>
           {head.map((h, i) => (
             <th
               key={h}
               className={cn(
-                'border-b border-line px-1.5 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#9AA1AE]',
-                right.includes(i) && 'text-right'
+                'border-b border-line px-1.5 py-2 text-left font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-[#9AA1AE]',
+                right.includes(i) && 'text-right',
+                maxHeight && 'sticky top-0 bg-card'
               )}
             >
               {h}
@@ -1064,7 +1070,7 @@ function LedgerTable({
         {rows.map((row) => (
           <tr key={row.key} className="even:bg-[#F6F2E9]">
             {row.cells.map((cell, i) => (
-              <td key={i} className={cn('px-1.5 py-3 text-[13.5px]', right.includes(i) && 'text-right')}>
+              <td key={i} className={cn('px-1.5 py-3 text-[0.84375rem]', right.includes(i) && 'text-right')}>
                 {cell}
               </td>
             ))}
@@ -1072,6 +1078,13 @@ function LedgerTable({
         ))}
       </tbody>
     </table>
+  );
+  return maxHeight ? (
+    <div className="overflow-y-auto" style={{ maxHeight }}>
+      {table}
+    </div>
+  ) : (
+    table
   );
 }
 
@@ -1109,12 +1122,12 @@ function Ticket({
         )}
       >
         {stamp && (
-          <span className="absolute right-4 top-3.5 -rotate-[8deg] rounded border-[1.5px] border-absent px-1.5 py-px font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-absent">
+          <span className="absolute right-4 top-3.5 -rotate-[8deg] rounded border-[1.5px] border-absent px-1.5 py-px font-mono text-[0.59375rem] font-semibold uppercase tracking-[0.12em] text-absent">
             {stamp}
           </span>
         )}
         <div className="flex items-start justify-between">
-          <span className={cn('text-[13px] font-medium text-muted', flag && 'text-[#6E3123]')}>{label}</span>
+          <span className={cn('text-[0.8125rem] font-medium text-muted', flag && 'text-[#6E3123]')}>{label}</span>
           <span
             className="flex size-[30px] shrink-0 items-center justify-center rounded-full"
             style={{ background: iconBg, color: iconColor }}
@@ -1122,16 +1135,16 @@ function Ticket({
             {icon}
           </span>
         </div>
-        <div className={cn('mt-3.5 font-mono text-[38px] font-semibold leading-none tracking-[-1px]', valueColor)}>
+        <div className={cn('mt-3.5 font-mono text-[2.375rem] font-semibold leading-none tracking-[-1px]', valueColor)}>
           {value}
-          {valueSuffix && <span className="text-[19px] font-semibold">{valueSuffix}</span>}
+          {valueSuffix && <span className="text-[1.1875rem] font-semibold">{valueSuffix}</span>}
         </div>
         {meta && <div className={cn('mt-1.5 text-xs text-muted', flag && 'text-[#6E3123]')}>{meta}</div>}
       </div>
       <div className={cn('ticket-perf', flag && 'ticket-perf-flag')} />
       <div
         className={cn(
-          'rounded-b-[10px] border border-line border-t-0 bg-card px-5 py-2.5 font-mono text-[10.5px] tracking-[0.03em] text-muted',
+          'rounded-b-[10px] border border-line border-t-0 bg-card px-5 py-2.5 font-mono text-[0.65625rem] tracking-[0.03em] text-muted',
           flag && 'border-[#D9BFB2] bg-absent-soft text-[#6E3123]'
         )}
       >

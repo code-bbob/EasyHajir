@@ -136,10 +136,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 						: null
 				}
 				branches={hierarchicalData?.enterprise?.branches || []}
-				departments={(hierarchicalData?.enterprise?.departments || []).map((department) => ({
-					...department,
-					branch_id: department.branch_id || undefined,
-				}))}
+				departments={hierarchicalData?.enterprise?.departments || []}
 				employees={employeeList.map((emp) => ({
 					id: emp.id,
 					name: emp.name,

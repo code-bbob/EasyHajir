@@ -174,7 +174,7 @@ export default function MonthlySummaryDetailedPage() {
 
   useEffect(() => {
     if (datePrefLoading) return;
-    if (initializedRange && currentDateFormat === dateFormat) return;
+    if (initializedRange) return;
 
     const initialBounds = getMonthBoundsForFormat(dateFormat);
     console.debug('[monthly-summary-detailed] init-range', {
@@ -312,6 +312,7 @@ export default function MonthlySummaryDetailedPage() {
             initialStartDate={startDate}
             initialEndDate={endDate}
             applyLabel="Apply Range"
+            controlsInline
             onApply={({ startDate: nextStart, endDate: nextEnd, dateFormat: nextFormat }) => {
               setStartDate(nextStart);
               setEndDate(nextEnd);
@@ -320,76 +321,71 @@ export default function MonthlySummaryDetailedPage() {
             }}
           />
         )}
-
-        <div className="flex flex-wrap items-center gap-4 mt-2 print:hidden">
-          <div className="flex items-center gap-2">
-            <Button
-              variant={showWorkingOnly ? 'secondary' : 'outline'}
-              className="rounded-full px-6"
-              onClick={() => setShowWorkingOnly((v) => !v)}
-            >
-              {showWorkingOnly ? 'Showing working days only' : 'Show only working days'}
-            </Button>
-          </div>
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" className="rounded-full px-6" onClick={handleExportCsv} disabled={!data?.rows?.length}>
-              Export CSV
-            </Button>
-            <Button variant="outline" className="rounded-full px-6" onClick={handleExportPdf} disabled={!data?.rows?.length}>
-              Export PDF
-            </Button>
-            <Button
-              variant={showAll ? 'secondary' : 'outline'}
-              className="rounded-full px-6"
-              onClick={async () => {
-                if (showAll) {
-                  setShowAll(false);
-                  setAllRows([]);
-                  setCurrentPage(1);
-                  return;
-                }
-
-                const params = new URLSearchParams();
-                if (selectedBranchId) params.append('branch_id', String(selectedBranchId));
-                if (selectedDepartmentId) params.append('department_id', String(selectedDepartmentId));
-                params.append('date_format', currentDateFormat);
-                params.append('start_date', startDate);
-                params.append('end_date', endDate);
-
-                const baseQuery = params.toString();
-                let page = 1;
-                const results: any[] = [];
-
-                try {
-                  while (true) {
-                    const pageParams = new URLSearchParams(baseQuery);
-                    pageParams.append('page', String(page));
-                    const queryString = pageParams.toString();
-                    const response = await apiClient.request<any>(`/attendance/api/reports/monthly-summary-detailed/${queryString ? `?${queryString}` : ''}`);
-                    const pageRows = Array.isArray(response?.rows) ? response.rows : [];
-                    results.push(...pageRows);
-                    if (pageRows.length === 0 || !response?.pagination?.next) break;
-                    page += 1;
-                  }
-                  setAllRows(results);
-                  setShowAll(true);
-                } catch (err) {
-                  console.error('Failed to load all monthly detailed pages', err);
-                }
-              }}
-            >
-              {showAll ? 'Showing all' : 'Show all'}
-            </Button>
-          </div>
-        </div>
       </div>
 
       {/* Table */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex justify-between">
+        <CardHeader className="border-b">
+          <CardTitle className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span>Detailed Monthly Summary</span>
-            <span className="text-sm text-muted-foreground">{reportLabel}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-normal text-muted-foreground">{reportLabel}</span>
+              <Button
+                variant={'outline'}
+                className="rounded-full px-6"
+                onClick={() => setShowWorkingOnly((v) => !v)}
+              >
+                {showWorkingOnly ? 'Showing all days' : 'Show only working days'}
+              </Button>
+              <Button variant="outline" className="rounded-full px-6" onClick={handleExportCsv} disabled={!data?.rows?.length}>
+                Export CSV
+              </Button>
+              <Button variant="outline" className="rounded-full px-6" onClick={handleExportPdf} disabled={!data?.rows?.length}>
+                Export PDF
+              </Button>
+              <Button
+                variant={showAll ? 'secondary' : 'outline'}
+                className="rounded-full px-6"
+                onClick={async () => {
+                  if (showAll) {
+                    setShowAll(false);
+                    setAllRows([]);
+                    setCurrentPage(1);
+                    return;
+                  }
+
+                  const params = new URLSearchParams();
+                  if (selectedBranchId) params.append('branch_id', String(selectedBranchId));
+                  if (selectedDepartmentId) params.append('department_id', String(selectedDepartmentId));
+                  params.append('date_format', currentDateFormat);
+                  params.append('start_date', startDate);
+                  params.append('end_date', endDate);
+
+                  const baseQuery = params.toString();
+                  let page = 1;
+                  const results: any[] = [];
+
+                  try {
+                    while (true) {
+                      const pageParams = new URLSearchParams(baseQuery);
+                      pageParams.append('page', String(page));
+                      const queryString = pageParams.toString();
+                      const response = await apiClient.request<any>(`/attendance/api/reports/monthly-summary-detailed/${queryString ? `?${queryString}` : ''}`);
+                      const pageRows = Array.isArray(response?.rows) ? response.rows : [];
+                      results.push(...pageRows);
+                      if (pageRows.length === 0 || !response?.pagination?.next) break;
+                      page += 1;
+                    }
+                    setAllRows(results);
+                    setShowAll(true);
+                  } catch (err) {
+                    console.error('Failed to load all monthly detailed pages', err);
+                  }
+                }}
+              >
+                {showAll ? 'Showing all' : 'Show all'}
+              </Button>
+            </div>
           </CardTitle>
         </CardHeader>
 
@@ -415,13 +411,10 @@ export default function MonthlySummaryDetailedPage() {
                       const { firstLine, secondLine } = formatDayLabel(d, currentDateFormat);
                       const meta = getDayMeta(d);
                       const isHoliday = Boolean(meta?.holiday);
-                      const isWorking = Boolean(meta?.is_working_day);
 
                       let headerClass = '';
                       if (isHoliday) {
                         headerClass = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
-                      } else if (!isWorking) {
-                        headerClass = 'bg-muted/60 text-muted-foreground';
                       }
 
                       return (

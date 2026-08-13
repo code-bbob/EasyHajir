@@ -17,7 +17,6 @@ class HolidayWorkingDaysAPITests(TestCase):
         self.branch = Branch.objects.create(enterprise=self.enterprise, name='Head Office')
         self.department = Department.objects.create(
             enterprise=self.enterprise,
-            branch=self.branch,
             name='Operations',
         )
 
@@ -36,7 +35,6 @@ class HolidayWorkingDaysAPITests(TestCase):
             employee_code='EMP001',
             name='Admin User',
             role='admin',
-            is_active=True,
         )
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)

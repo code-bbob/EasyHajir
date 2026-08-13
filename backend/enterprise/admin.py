@@ -36,8 +36,8 @@ class BranchAdmin(admin.ModelAdmin):
 
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
-	list_display = ('name', 'enterprise', 'branch', 'created_at')
-	search_fields = ('name', 'enterprise__name', 'branch__name')
+	list_display = ('name', 'enterprise', 'created_at')
+	search_fields = ('name', 'enterprise__name')
 
 	def get_queryset(self, request):
 		qs = super().get_queryset(request)
@@ -62,7 +62,8 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 @admin.register(Employee)
 class EmployeeAdmin(admin.ModelAdmin):
-	list_display = ('name', 'employee_code', 'is_active', 'user', 'enterprise', 'branch', 'department', 'created_at')
-	list_filter = ('is_active', 'role')
+	list_display = ('name', 'employee_code', 'user', 'enterprise', 'branch', 'department', 'created_at')
+	list_filter = ('role',)
 	search_fields = ('name', 'employee_code', 'user__username')
-	fields = ('employee_code', 'name', 'avatar', 'user', 'is_active', 'enterprise', 'branch', 'department', 'role')
+
+	fields = ('employee_code', 'name', 'avatar', 'user', 'enterprise', 'branch', 'department', 'role')

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,6 @@ interface AddDepartmentModalProps {
 export function AddDepartmentModal({ isOpen, onClose, onSuccess }: AddDepartmentModalProps) {
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
   const [name, setName] = useState('');
-  const [branchId, setBranchId] = useState('');
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +41,6 @@ export function AddDepartmentModal({ isOpen, onClose, onSuccess }: AddDepartment
 
   // User's enterprise is the first one in hierarchy (their own)
   const userEnterprise = hierarchy.length > 0 ? hierarchy[0] : null;
-  const branchOptions = userEnterprise?.branches || [];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,10 +50,8 @@ export function AddDepartmentModal({ isOpen, onClose, onSuccess }: AddDepartment
     try {
       await apiClient.enterprise.createDepartment({
         name,
-        branch_id: branchId ? Number(branchId) : null,
       });
       setName('');
-      setBranchId('');
       onSuccess();
     } catch (err) {
       console.log(err);
@@ -107,23 +103,6 @@ export function AddDepartmentModal({ isOpen, onClose, onSuccess }: AddDepartment
                   disabled={!userEnterprise || fetching}
                   placeholder="Enter department name"
                 />
-              </div>
-
-              <div>
-                <label className="text-sm font-medium">Branch (Optional)</label>
-                <select
-                  value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  disabled={!userEnterprise || fetching}
-                >
-                  <option value="">No branch</option>
-                  {branchOptions.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-                </select>
               </div>
             </CardContent>
           </Card>

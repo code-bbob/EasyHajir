@@ -183,7 +183,7 @@ export default function TransactionsPage() {
   };
 
   return (
-    <div className="flex-1 py-4 px-4 sm:px-6 lg:px-8 w-full max-w-7xl mx-auto space-y-6">
+    <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-8 w-full">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-foreground">
@@ -228,8 +228,8 @@ export default function TransactionsPage() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
           {rangeInitialized && (
             <AttendanceDateFilter
               mode="range"
@@ -237,6 +237,7 @@ export default function TransactionsPage() {
               initialStartDate={startDate}
               initialEndDate={endDate}
               applyLabel="Apply"
+              controlsInline
               onApply={({ startDate: nextStart, endDate: nextEnd, dateFormat: nextFormat }) => {
                 setStartDate(nextStart);
                 setEndDate(nextEnd);
@@ -247,25 +248,29 @@ export default function TransactionsPage() {
           )}
         </div>
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium text-muted-foreground">Employee</label>
-          <select
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            value={employeeId}
-            onChange={(event) => {
-              setEmployeeId(event.target.value);
-              setCurrentPage(1);
-            }}
-          >
-            <option value="">All employees</option>
-            {employeesLoading && <option disabled>Loading…</option>}
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name} ({employee.employee_code})
-              </option>
-            ))}
-          </select>
-        </div>
+        <Card className="w-full rounded-2xl border-border/60 shadow-sm lg:w-64 shrink-0">
+          <CardContent className="pt-4">
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">Employee</label>
+              <select
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={employeeId}
+                onChange={(event) => {
+                  setEmployeeId(event.target.value);
+                  setCurrentPage(1);
+                }}
+              >
+                <option value="">All employees</option>
+                {employeesLoading && <option disabled>Loading…</option>}
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.name} ({employee.employee_code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       <Card className="shadow-sm border-border/50">

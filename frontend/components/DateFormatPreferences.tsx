@@ -64,7 +64,7 @@ export function DateFormatPreferences() {
       <CardContent className="space-y-4">
         <div className="space-y-3">
           {/* AD Format Option */}
-          <div className="flex items-center space-x-3 p-4 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
+          <div className="flex items-center space-x-3 p-4 border rounded-lg cursor-pointer hover:bg-muted/30 transition-colors"
             onClick={() => setSelectedFormat('ad')}>
             <input
               type="radio"
@@ -87,7 +87,7 @@ export function DateFormatPreferences() {
           </div>
 
           {/* BS Format Option */}
-          <div className="flex items-center space-x-3 p-4 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
+          <div className="flex items-center space-x-3 p-4 border rounded-lg cursor-pointer hover:bg-muted/30 transition-colors"
             onClick={() => setSelectedFormat('bs')}>
             <input
               type="radio"
@@ -141,13 +141,13 @@ export function DateFormatPreferences() {
         </div>
 
         {/* Info Section */}
-        <div className="bg-muted p-4 rounded-lg text-sm space-y-2">
+        <div className="bg-muted/30 p-4 rounded-lg text-md space-y-2">
           <p className="font-medium">About Date Formats:</p>
-          <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+          <ul className="list-disc list-inside space-y-1 text-black">
             <li><strong>AD:</strong> Gregorian calendar used internationally (year 2026)</li>
             <li><strong>BS:</strong> Nepali calendar system also known as Vikram Samvat (year 2083)</li>
           </ul>
-          <p className="text-muted-foreground text-xs pt-2">
+          <p className="text-muted-foreground font-extrabold text-xs pt-2">
             Both formats represent the same date - just in different calendar systems.
             Your attendance records store both dates automatically.
           </p>
