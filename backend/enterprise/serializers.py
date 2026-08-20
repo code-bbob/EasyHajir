@@ -11,7 +11,7 @@ from datetime import time as _time
 class BranchSerializer(serializers.ModelSerializer):
     class Meta:
         model = Branch
-        fields = ['id', 'name', 'address', 'contact_email', 'contact_phone', 'created_at']
+        fields = ['id', 'name', 'address', 'contact_email', 'contact_phone', 'working_days', 'created_at']
 
 
 class DepartmentSerializer(serializers.ModelSerializer):

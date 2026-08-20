@@ -496,7 +496,7 @@ function AttendanceContent() {
                       ...exportRows.map((row, idx) => [
                         idx + 1,
                         row.employee?.name || 'Unknown',
-                        row.present ? 'Present' : 'Absent',
+                        row.leave ? 'On Leave' : row.present ? 'Present' : 'Absent',
                         formatTime(row.check_in),
                         formatTime(row.check_out),
                         getBreakSessions(row).map(s => formatTime(s.break_out)).join(', ') || '-',
@@ -596,12 +596,14 @@ function AttendanceContent() {
                           <TableCell>
                             <span
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                                row.present
-                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                                  : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
+                                row.leave
+                                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
+                                  : row.present
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+                                    : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
                               }`}
                             >
-                              {row.present ? 'Present' : 'Absent'}
+                              {row.leave ? 'On Leave' : row.present ? 'Present' : 'Absent'}
                             </span>
                           </TableCell>
                           <TableCell>

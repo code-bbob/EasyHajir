@@ -18,4 +18,6 @@ urlpatterns = [
     path('signup/',views.SignupView.as_view(),name="signup"),
     path('info/',views.UserInfoView.as_view(), name='info'),
     path('info/<str:id>', views.UserInfoView.as_view(), name='infoid'),
+    # Alias for admin-created users (frontend calls this path).
+    path('users/create/', views.AdminCreateUserView.as_view(), name='admin-create-user'),
 ]

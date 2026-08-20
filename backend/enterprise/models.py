@@ -46,6 +46,12 @@ class Branch(models.Model):
     contact_email = models.EmailField(blank=True, null=True)
     contact_phone = models.CharField(max_length=20, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    working_days = models.JSONField(
+        default=None,
+        blank=True,
+        null=True,
+        help_text='Branch working weekdays as [0..6] (Mon=0 ... Sun=6). Falls back to the enterprise default when unset.',
+    )
 
     class Meta:
         ordering = ['name']

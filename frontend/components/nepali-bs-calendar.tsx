@@ -5,6 +5,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { getTodayDate, getDaysInMonth, getFirstDayOfMonth } from "bs-ad-calendar-react"
 import type { DateInfo } from "bs-ad-calendar-react"
 import { createBsSelection, parseDateString, type CalendarSelection } from "@/lib/calendar-sync"
+import { cn } from "@/lib/utils"
 
 const BS_MONTH_NAMES = [
   "बैशाख",
@@ -32,6 +33,7 @@ type MonthState = {
 type NepaliBSCalendarProps = {
   selectedDate?: string
   onDateSelect?: (selection: CalendarSelection) => void
+  variant?: "light" | "dark"
 }
 
 function toNepaliDigits(value: number | string) {
@@ -55,7 +57,8 @@ function createBsMonthGrid(today: DateInfo) {
   }
 }
 
-export function NepaliBSCalendar({ selectedDate, onDateSelect }: NepaliBSCalendarProps) {
+export function NepaliBSCalendar({ selectedDate, onDateSelect, variant = "light" }: NepaliBSCalendarProps) {
+  const dark = variant === "dark"
   const today = React.useMemo(() => getTodayDate("BS"), [])
   const [displayMonth, setDisplayMonth] = React.useState<MonthState>(() => ({
     year: selectedDate ? parseDateString(selectedDate).year : today.year,
@@ -115,13 +118,17 @@ export function NepaliBSCalendar({ selectedDate, onDateSelect }: NepaliBSCalenda
     { month: bs.month, date: 29 },
   ]
 
+  const navBtnClass = dark
+    ? "inline-flex size-7 items-center justify-center rounded-full text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-white/[0.06] transition-colors"
+    : "inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+
   return (
-    <div className="w-fit">
-      <div className="flex items-center justify-between gap-2 mb-3 px-1">
+    <div className="w-full">
+      <div className="mb-3 flex items-center justify-between gap-2 px-1">
         <button
           type="button"
           onClick={goToPreviousMonth}
-          className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          className={navBtnClass}
           aria-label="Previous BS month"
         >
           <ChevronLeftIcon className="size-3.5" />
@@ -129,23 +136,32 @@ export function NepaliBSCalendar({ selectedDate, onDateSelect }: NepaliBSCalenda
         <button
           type="button"
           onClick={goToCurrentMonth}
-          className="text-lg font-semibold text-foreground min-w-fit"
+          className={cn(
+            "font-semibold text-foreground min-w-fit",
+            dark ? "text-sm text-sidebar-foreground" : "text-lg"
+          )}
         >
           {BS_MONTH_NAMES[bs.month]} {toNepaliDigits(bs.year)}
         </button>
         <button
           type="button"
           onClick={goToNextMonth}
-          className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          className={navBtnClass}
           aria-label="Next BS month"
         >
           <ChevronRightIcon className="size-3.5" />
         </button>
       </div>
-      <div className=" rounded-lg p-2">
-        <div className="grid grid-cols-7 gap-1 text-center mb-1">
+      <div className={cn("rounded-xl p-3", dark ? "bg-white/[0.04]" : "bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]")}>
+        <div className="mb-1 grid grid-cols-7 gap-1 text-center">
           {BS_WEEK_DAYS.map((day) => (
-            <div key={day} className="w-8 h-6 flex items-center justify-center text-xs font-medium text-muted-foreground">
+            <div
+              key={day}
+              className={cn(
+                "flex h-7 items-center justify-center text-xs font-medium text-muted-foreground",
+                dark && "w-full text-sidebar-foreground/40"
+              )}
+            >
               {day}
             </div>
           ))}
@@ -154,7 +170,12 @@ export function NepaliBSCalendar({ selectedDate, onDateSelect }: NepaliBSCalenda
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell, index) => {
             if (cell === null) {
-              return <div key={`empty-${index}`} className="w-8 h-8" />
+              return (
+                <div
+                  key={`empty-${index}`}
+                  className="aspect-square w-full"
+                />
+              )
             }
 
             const isToday =
@@ -166,16 +187,24 @@ export function NepaliBSCalendar({ selectedDate, onDateSelect }: NepaliBSCalenda
             const holiday = holidays.find(
               (item) => item.month === bs.month && item.date === cell
             )
-            const baseClass =
-              "w-8 h-8 flex items-center justify-center text-sm font-medium rounded-md cursor-pointer transition-colors select-none"
-            const stateClass =
-              isToday
-                ? "bg-primary/90 text-primary-foreground font-semibold"
+            const baseClass = cn(
+              "flex aspect-square w-full items-center justify-center rounded-md text-sm font-medium select-none transition-colors cursor-pointer"
+            )
+            const stateClass = dark
+              ? isToday
+                ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
                 : isSelected
-                ? "bg-primary/20 text-foreground font-semibold"
+                ? "bg-sidebar-primary/20 text-sidebar-foreground font-semibold"
                 : holiday
-                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-400"
-                : "text-foreground/80 hover:bg-muted/60"
+                ? "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                : "text-sidebar-foreground/80 hover:bg-white/[0.06]"
+              : isToday
+              ? "bg-primary/90 text-primary-foreground font-semibold"
+              : isSelected
+              ? "bg-primary/20 text-foreground font-semibold"
+              : holiday
+              ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-400"
+              : "text-foreground/80 hover:bg-muted/60"
 
             const dateSelection = createBsSelection(bs.year, bs.month, cell)
 

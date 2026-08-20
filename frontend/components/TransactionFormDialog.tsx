@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { adToBS, formatBSDate } from '@/lib/date-utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -34,6 +35,10 @@ export function TransactionFormDialog({
   const [description, setDescription] = useState<string>('');
   const [date, setDate] = useState<string>(() => {
     const now = new Date();
+    if (dateFormat === 'bs') {
+      const bs = adToBS(now);
+      return formatBSDate(bs.year, bs.month, bs.day);
+    }
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   });
   const [loading, setLoading] = useState(false);

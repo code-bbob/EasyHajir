@@ -41,11 +41,31 @@ def get_department_working_days(department):
     return enterprise_working_days
 
 
+def get_branch_working_days(branch):
+    """Return a branch's working weekdays, falling back to the enterprise default."""
+    enterprise_working_days = None
+    if branch is not None:
+        enterprise_working_days = get_enterprise_working_days(branch.enterprise)
+        value = getattr(branch, 'working_days', None)
+        if value:
+            return list(value)
+    if enterprise_working_days is None:
+        return list(DEFAULT_WORKING_DAYS)
+    return enterprise_working_days
+
+
 def get_working_days_for(employee):
-    """Return the working weekday list that applies to an employee."""
+    """Return the working weekday list that applies to an employee.
+
+    Resolution order: department override, then branch override, then the
+    company-wide enterprise default.
+    """
     department = getattr(employee, 'department', None)
     if department is not None:
         return get_department_working_days(department)
+    branch = getattr(employee, 'branch', None)
+    if branch is not None:
+        return get_branch_working_days(branch)
     enterprise = getattr(employee, 'enterprise', None)
     if enterprise is not None:
         return get_enterprise_working_days(enterprise)

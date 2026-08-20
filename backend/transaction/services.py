@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date as _date
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -128,3 +130,77 @@ def maybe_reconcile_transaction(employee: Employee, attendance_date, *, is_check
     if has_existing:
         return post_transaction_for_day(employee, attendance_date)
     return None
+
+
+def scheduled_shift_minutes(employee: Employee) -> int:
+    """Scheduled shift length for a day (employee -> department -> 9:00-18:00)."""
+    from datetime import datetime, time as _time
+
+    from attendance.services import _get_employee_schedule
+
+    arrival_time, departure_time = _get_employee_schedule(employee)
+    arrival = datetime.combine(_date.today(), arrival_time or _time(hour=9, minute=0))
+    departure = datetime.combine(_date.today(), departure_time or _time(hour=18, minute=0))
+    minutes = int((departure - arrival).total_seconds() // 60)
+    return minutes if minutes > 0 else 540
+
+
+def paid_leave_daily_rate(employee: Employee) -> float | None:
+    """Payable amount for one full paid-leave day for an hourly employee.
+
+    Returns None when the employee is not paid hourly or has no rate (e.g.
+    salaried staff), in which case no leave transaction is auto-posted.
+    """
+    if not employee.is_hourly or not employee.hourly_rate:
+        return None
+    return round(scheduled_shift_minutes(employee) / 60 * employee.hourly_rate, 2)
+
+
+@transaction.atomic
+def post_paid_leave_transaction(request_obj) -> EmployeeTransaction | None:
+    """Auto-post the paid-leave transaction when a paid leave is approved.
+
+    Amount = leave days (working days, half = 0.5) x the employee's daily rate.
+    A transaction is only posted once, per leave request; cancelling the leave
+    later reverses it via ``reverse_paid_leave_transaction``.
+    """
+    from leave.models import LeaveRequest
+
+    if request_obj.status != 'approved' or not request_obj.leave_type.is_paid:
+        return None
+
+    employee = request_obj.employee
+    daily_rate = paid_leave_daily_rate(employee)
+    if daily_rate is None:
+        return None
+
+    existing = EmployeeTransaction.objects.filter(leave_request_id=request_obj.id).first()
+    if existing is not None:
+        return existing
+
+    amount = round(request_obj.days * daily_rate, 2)
+    if amount <= 0:
+        return None
+
+    txn = EmployeeTransaction.objects.create(
+        employee=employee,
+        amount=amount,
+        date=request_obj.start_date,
+        daily_salary=False,
+        enterprise=employee.enterprise,
+        branch=employee.branch,
+        department=employee.department,
+        leave_request=request_obj,
+        desc=f'Paid leave: {request_obj.leave_type.name} ({request_obj.days} day(s))',
+    )
+    employee.due = round((employee.due or 0) + amount, 2)
+    employee.save(update_fields=['due'])
+    return txn
+
+
+@transaction.atomic
+def reverse_paid_leave_transaction(request_obj) -> None:
+    """Delete the auto-posted paid-leave transaction (restores employee due)."""
+    txn = EmployeeTransaction.objects.filter(leave_request_id=request_obj.id).first()
+    if txn is not None:
+        txn.delete()

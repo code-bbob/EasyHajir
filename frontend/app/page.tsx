@@ -420,8 +420,10 @@ export default function HomePage() {
   const stats = sourceData?.stats;
   const totalEmployees = stats?.total_employees ?? attendanceRows.length;
   const presentCount = stats?.present_today ?? attendanceRows.filter((row) => row.present).length;
-  const absentCount = stats?.absent_today ?? Math.max(totalEmployees - presentCount, 0);
-  const avgWorkHours = (stats?.average_worked_hours ?? 0).toFixed(1);
+  const leaveCount = attendanceRows.filter((row) => row.leave && !row.present).length;
+  const absentCount = stats?.absent_today
+    ? Math.max(stats.absent_today - leaveCount, 0)
+    : Math.max(totalEmployees - presentCount - leaveCount, 0);
 
   const presentPct = totalEmployees ? Math.round((presentCount / totalEmployees) * 100) : 0;
   const donutCircumference = 2 * Math.PI * 120;
@@ -458,7 +460,7 @@ export default function HomePage() {
 
   const absentEmployees = useMemo(() => {
     return attendanceRows
-      .filter((row) => !row.present)
+      .filter((row) => !row.present && !row.leave)
       .map((row) => ({
         id: row.employee?.id ?? 0,
         code: row.employee?.employee_code || '',
@@ -475,6 +477,18 @@ export default function HomePage() {
         code: row.employee?.employee_code || '',
         name: row.employee?.name || 'Unknown',
         checkIn: row.check_in,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [attendanceRows]);
+
+  const leaveEmployees = useMemo(() => {
+    return attendanceRows
+      .filter((row) => row.leave && !row.present)
+      .map((row) => ({
+        id: row.employee?.id ?? 0,
+        code: row.employee?.employee_code || '',
+        name: row.employee?.name || 'Unknown',
+        duration: row.leave,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [attendanceRows]);
@@ -623,6 +637,17 @@ export default function HomePage() {
           valueColor="text-present"
         />
         <Ticket
+          label="On Leave Today"
+          value={String(leaveCount)}
+          meta="Approved leaves"
+          foot="NO. 004 — ON LEAVE"
+          icon={<Clock className="size-[15px]" />}
+          iconBg="blue-50"
+          iconColor="rgb(59 130 246)"
+          valueColor="text-blue-600"
+        />
+
+        <Ticket
           flag
           stamp="Attend"
           label="Absent Today"
@@ -633,16 +658,6 @@ export default function HomePage() {
           iconBg="#F1D3CF"
           iconColor="var(--absent)"
           valueColor="text-absent"
-        />
-        <Ticket
-          label="Avg Daily Hours"
-          value={avgWorkHours}
-          valueSuffix="h"
-          meta="Across all active staff"
-          foot="NO. 004 — TIME LOGGED"
-          icon={<Clock className="size-[15px]" />}
-          iconBg="var(--ochre-soft)"
-          iconColor="var(--ochre)"
         />
       </div>
 
@@ -830,6 +845,10 @@ export default function HomePage() {
                 Present <span className="font-mono text-muted">({presentCount})</span>
               </div>
               <div className="flex items-center gap-2 text-[0.78125rem] text-ink">
+                <span className="size-[9px] rounded-[2px] bg-blue-500" />
+                On Leave <span className="font-mono text-muted">({leaveCount})</span>
+              </div>
+              <div className="flex items-center gap-2 text-[0.78125rem] text-ink">
                 <span className="size-[9px] rounded-[2px] bg-absent" />
                 Absent <span className="font-mono text-muted">({absentCount})</span>
               </div>
@@ -944,15 +963,21 @@ export default function HomePage() {
           </div>
 
           <Tabs defaultValue="present" className="w-full">
-            <TabsList className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted/10 p-1">
+            <TabsList className="grid w-full grid-cols-3 gap-1 rounded-lg bg-muted/10 p-1">
               <TabsTrigger value="present" className="flex items-center gap-1.5 rounded-md text-[0.8125rem]">
-                Present Today
+                Present
                 <span className="rounded-full bg-present-soft px-1.5 py-px font-mono text-[0.65625rem] text-present">
                   {presentEmployees.length}
                 </span>
               </TabsTrigger>
+              <TabsTrigger value="leave" className="flex items-center gap-1.5 rounded-md text-[0.8125rem]">
+                On Leave
+                <span className="rounded-full bg-blue-50 px-1.5 py-px font-mono text-[0.65625rem] text-blue-600">
+                  {leaveEmployees.length}
+                </span>
+              </TabsTrigger>
               <TabsTrigger value="absent" className="flex items-center gap-1.5 rounded-md text-[0.8125rem]">
-                Absent Today
+                Absent
                 <span className="rounded-full bg-absent-soft px-1.5 py-px font-mono text-[0.65625rem] text-absent">
                   {absentEmployees.length}
                 </span>
@@ -975,6 +1000,29 @@ export default function HomePage() {
                       </div>
                       <span className="shrink-0 text-xs font-medium text-present">
                         {item.checkIn ? formatCheckIn(item.checkIn) : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="leave" className="mt-3">
+              {leaveEmployees.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">No employees on leave today.</p>
+              ) : (
+                <div className="max-h-[500px] space-y-1.5 overflow-y-auto pr-1">
+                  {leaveEmployees.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3 rounded-md even:bg-[#F6F2E9] px-2 py-2 text-sm">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-600">
+                        {(item.name || '?').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{item.name}</span>
+                        {item.code && <span className="text-xs text-muted-foreground">{item.code}</span>}
+                      </div>
+                      <span className="shrink-0 text-xs font-medium text-blue-600">
+                        {item.duration === 'full' ? 'Full day' : item.duration === 'am' ? 'AM half' : 'PM half'}
                       </span>
                     </div>
                   ))}

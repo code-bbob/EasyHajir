@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     'enterprise',
     'attendance',
     'transaction',
+    'leave',
 ]
 
 MIDDLEWARE = [

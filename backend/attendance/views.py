@@ -177,6 +177,7 @@ def _serialize_attendance_row(row):
     return {
         'employee': emp_data,
         'present': bool(row.get('present', False)),
+        'leave': row.get('leave'),
         'check_in': _dt_iso(row.get('check_in')),
         'check_out': _dt_iso(row.get('check_out')),
         'break_sessions': [
@@ -935,6 +936,145 @@ class ManualAttendanceEventAPIView(APIView):
         })
 
 
+class EmployeeDashboardAPIView(APIView):
+    """Self-service dashboard for the logged-in employee.
+
+    Returns the employee record, today's attendance summary, current-month
+    stats (present/absent days, worked hours) and a recent history list.
+
+    Response shape:
+    {
+      'employee': {...EmployeeSerializer...},
+      'today_attendance': {...} | None,
+      'stats': {present_days, absent_days, total_worked_hours, current_month},
+      'recent_history': [{attendance_date, present, first_check_in, last_check_out, worked_minutes}]
+    }
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request: HttpRequest):
+        employee = getattr(request.user, 'employee', None)
+        if employee is None:
+            return Response({'error': 'No employee profile linked to this user'}, status=403)
+
+        today = timezone.localdate()
+        enterprise = employee.enterprise
+
+        try:
+            today_summary = DailyAttendance.objects.get(employee=employee, attendance_date=today)
+            today_attendance = {
+                'present': bool(
+                    today_summary.first_check_in
+                    or today_summary.last_check_out
+                    or today_summary.last_event_time
+                ),
+                'first_check_in': _dt_iso(today_summary.first_check_in),
+                'last_check_out': _dt_iso(today_summary.last_check_out),
+                'worked_minutes': today_summary.worked_minutes,
+                'attendance_date': str(today),
+                'attendance_date_bs': (
+                    str(today_summary.attendance_date_bs) if today_summary.attendance_date_bs else None
+                ),
+            }
+        except DailyAttendance.DoesNotExist:
+            today_attendance = None
+
+        # Current month stats (Gregorian month by default; BS month when preferred).
+        ad_to_bs = None
+        if enterprise and enterprise.date_format_preference == 'bs':
+            try:
+                from attendance.date_utils import ad_to_bs as _ad_to_bs
+
+                ad_to_bs = _ad_to_bs
+            except Exception:
+                ad_to_bs = None
+
+        month_start = today.replace(day=1)
+        next_month = (month_start + timedelta(days=32)).replace(day=1)
+        month_summaries = DailyAttendance.objects.filter(
+            employee=employee,
+            attendance_date__gte=month_start,
+            attendance_date__lt=next_month,
+        )
+
+        present_days = 0
+        total_minutes = 0
+        present_set = set()
+        for summary in month_summaries:
+            if summary.attendance_date > today:
+                continue
+            if bool(summary.first_check_in or summary.last_check_out or summary.last_event_time):
+                present_days += 1
+                present_set.add(summary.attendance_date)
+                total_minutes += summary.worked_minutes or 0
+
+        absent_days = 0
+        try:
+            from attendance.workcalendar import is_working_day
+
+            day = month_start
+            while day <= today:
+                if is_working_day(employee, day) and day not in present_set:
+                    absent_days += 1
+                day += timedelta(days=1)
+        except Exception:
+            absent_days = 0
+
+        if ad_to_bs:
+            try:
+                bs_y, bs_m, _bs_d = ad_to_bs(today)
+                _NEPALI_MONTHS = [
+                    'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
+                    'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra',
+                ]
+                current_month = _NEPALI_MONTHS[bs_m - 1]
+            except Exception:
+                current_month = calendar.month_name[today.month]
+        else:
+            current_month = calendar.month_name[today.month]
+
+        # Recent 7 calendar days of history.
+        recent_start = today - timedelta(days=6)
+        recent_summaries = {
+            s.attendance_date: s
+            for s in DailyAttendance.objects.filter(
+                employee=employee, attendance_date__gte=recent_start, attendance_date__lte=today
+            )
+        }
+        recent_history = []
+        for offset in range(7):
+            d = recent_start + timedelta(days=offset)
+            s = recent_summaries.get(d)
+            if s is None:
+                recent_history.append(
+                    {'attendance_date': str(d), 'present': False, 'first_check_in': None,
+                     'last_check_out': None, 'worked_minutes': 0}
+                )
+            else:
+                recent_history.append({
+                    'attendance_date': str(s.attendance_date),
+                    'present': bool(s.first_check_in or s.last_check_out or s.last_event_time),
+                    'first_check_in': _dt_iso(s.first_check_in),
+                    'last_check_out': _dt_iso(s.last_check_out),
+                    'worked_minutes': s.worked_minutes or 0,
+                })
+
+        from enterprise.serializers import EmployeeSerializer
+
+        employee_serializer = EmployeeSerializer(employee, context={'request': request})
+        return Response({
+            'employee': employee_serializer.data,
+            'today_attendance': today_attendance,
+            'stats': {
+                'present_days': present_days,
+                'absent_days': absent_days,
+                'total_worked_hours': round(total_minutes / 60, 2),
+                'current_month': current_month,
+            },
+            'recent_history': recent_history,
+        })
+
+
 def _sse_event_stream(request):
     """Streaming generator for SSE events. Returns event text blocks.
 
@@ -1249,15 +1389,22 @@ class MonthlySummaryAPIView(APIView):
             days.append(current_day)
             current_day += timedelta(days=1)
 
+        from leave.services import leave_markers_for_range
+
+        leave_markers = leave_markers_for_range(enterprise, start, end)
+
         for emp in employees.order_by('name', 'employee_code'):
             records = by_emp.get(emp.id, [])
             records_by_date = {str(r.attendance_date): r for r in records}
+            emp_leave = leave_markers.get(emp.id, {})
             present_days = 0
             present_working_days = 0
             off_day_worked_minutes = 0
             working_day_count = 0
             holiday_count = 0
             weekly_off_count = 0
+            leave_days = 0.0
+            absent_working_days = 0
             for day in days:
                 record = records_by_date.get(str(day))
                 is_wd = is_working_day(emp, day)
@@ -1266,6 +1413,12 @@ class MonthlySummaryAPIView(APIView):
                     if bool(record and record.present):
                         present_days += 1
                         present_working_days += 1
+                    else:
+                        marker = emp_leave.get(day)
+                        if marker:
+                            leave_days += 0.5 if marker in ('am', 'pm') else 1.0
+                        else:
+                            absent_working_days += 1
                 else:
                     if day in holiday_dates:
                         holiday_count += 1
@@ -1274,7 +1427,6 @@ class MonthlySummaryAPIView(APIView):
                     if record:
                         off_day_worked_minutes += int(record.worked_minutes or 0)
             absent_days = total_days - present_days
-            absent_working_days = working_day_count - present_working_days
             late_days = sum(1 for r in records if _late_seconds_for(r) > 0)
             worked_minutes = sum(int(r.worked_minutes or 0) for r in records)
 
@@ -1290,6 +1442,7 @@ class MonthlySummaryAPIView(APIView):
                 'working_days': working_day_count,
                 'present_working_days': present_working_days,
                 'absent_working_days': absent_working_days,
+                'leave_days': round(leave_days, 2),
                 'holidays': holiday_count,
                 'weekly_offs': weekly_off_count,
                 'overtime_minutes': off_day_worked_minutes,
@@ -1409,9 +1562,14 @@ class MonthlySummaryDetailedAPIView(APIView):
         is_working_day = make_working_day_checker(enterprise, start, end)
         holiday_list = holiday_between(enterprise, start, end)
         holiday_dates = {h['date']: h['name'] for h in holiday_list}
+
+        from leave.services import leave_markers_for_range
+
+        leave_markers = leave_markers_for_range(enterprise, start, end)
         rows = []
         for emp in employees.order_by('name', 'employee_code'):
             emp_days = by_emp.get(emp.id, {})
+            emp_leave = leave_markers.get(emp.id, {})
             # Build day entries
             day_entries = []
             for day_value in days:
@@ -1444,6 +1602,7 @@ class MonthlySummaryDetailedAPIView(APIView):
                         **entry,
                         'is_working_day': day_is_working,
                         'holiday': day_holiday,
+                        'leave': emp_leave.get(day_value),
                         'break_out': _dt_iso(first_break_out),
                         'break_in': _dt_iso(last_break_in),
                         'break_sessions': [
@@ -1463,6 +1622,7 @@ class MonthlySummaryDetailedAPIView(APIView):
                         'present': False,
                         'is_working_day': day_is_working,
                         'holiday': day_holiday,
+                        'leave': emp_leave.get(day_value),
                         'break_out': _dt_iso(first_break_out),
                         'break_in': _dt_iso(last_break_in),
                         'break_sessions': [

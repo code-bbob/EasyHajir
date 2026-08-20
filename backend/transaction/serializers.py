@@ -10,6 +10,7 @@ class EmployeeTransactionSerializer(serializers.ModelSerializer):
     branch = serializers.SerializerMethodField()
     department = serializers.SerializerMethodField()
     running_balance = serializers.SerializerMethodField()
+    leave_request = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeeTransaction
@@ -22,6 +23,7 @@ class EmployeeTransactionSerializer(serializers.ModelSerializer):
             'date_bs',
             'desc',
             'daily_salary',
+            'leave_request',
             'branch',
             'department',
             'running_balance',
@@ -60,3 +62,14 @@ class EmployeeTransactionSerializer(serializers.ModelSerializer):
     def get_running_balance(self, obj):
         balances = self.context.get('running_balances') or {}
         return balances.get(obj.id)
+
+    def get_leave_request(self, obj):
+        if not obj.leave_request_id:
+            return None
+        lr = obj.leave_request
+        return {
+            'id': lr.id,
+            'leave_type': lr.leave_type.name if lr.leave_type_id else None,
+            'days': lr.days,
+            'status': lr.status,
+        }

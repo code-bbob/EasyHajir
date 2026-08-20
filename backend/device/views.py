@@ -36,7 +36,7 @@ from .serializers import (
     DeviceCommandSerializer,
     EmployeeBiometricMappingSerializer,
 )
-from .services import sync_employee_to_device
+from .services import sync_employee_to_device, BiometricDeviceSyncError
 
 
 class CsrfExemptSessionAuthentication(SessionAuthentication):
@@ -405,6 +405,78 @@ class EmployeeDeviceSyncAPIView(APIView):
         return Response(
             {
                 'message': 'Sync command created. Device will execute on next poll.',
+                'mapping': EmployeeBiometricMappingSerializer(mapping, context={'request': request}).data,
+                'command': DeviceCommandSerializer(command).data,
+            },
+            status=HTTP_201_CREATED,
+        )
+
+
+class ConnectEmployeeDeviceAPIView(APIView):
+    """Connect an employee to a biometric device by device identifier.
+
+    POST body:
+    - employee_id: id of the employee (must belong to the admin's enterprise)
+    - device_identifier: serial number / identifier of the device. If no device
+      with this serial number exists, one is created (inactive) so the link can
+      be recorded; activate the device once it is physically configured.
+
+    Mirrors EmployeeDeviceSyncAPIView but accepts a plain device identifier
+    instead of requiring a pre-existing device record.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request):
+        enterprise = getattr(getattr(request.user, 'employee', None), 'enterprise', None)
+        if enterprise is None:
+            profile = getattr(request.user, 'profile', None)
+            enterprise = getattr(profile, 'enterprise', None)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=HTTP_403_FORBIDDEN)
+
+        employee_id = request.data.get('employee_id')
+        device_identifier = (request.data.get('device_identifier') or '').strip()
+        if not employee_id or not device_identifier:
+            return Response({'error': 'employee_id and device_identifier are required'}, status=HTTP_400_BAD_REQUEST)
+
+        employee = Employee.objects.select_related('enterprise').filter(id=employee_id, enterprise=enterprise).first()
+        if employee is None:
+            return Response({'error': 'Employee not found for your enterprise'}, status=HTTP_404_NOT_FOUND)
+
+        device = BiometricDevice.objects.filter(serial_number=device_identifier).first()
+        if device is None:
+            device, _ = BiometricDevice.objects.get_or_create(
+                serial_number=device_identifier,
+                defaults={
+                    'name': device_identifier,
+                    'enterprise': enterprise,
+                    'branch': employee.branch,
+                    'is_active': False,
+                },
+            )
+
+        if device.enterprise_id and device.enterprise_id != enterprise.id:
+            return Response({'error': 'Device does not belong to your enterprise'}, status=HTTP_403_FORBIDDEN)
+
+        try:
+            mapping = sync_employee_to_device(employee, device)
+        except BiometricDeviceSyncError as exc:
+            return Response({'error': str(exc)}, status=HTTP_400_BAD_REQUEST)
+
+        device_user_id = str(employee.employee_code).strip()
+        command, created = DeviceCommand.objects.get_or_create(
+            device=device,
+            user_id=device_user_id,
+            status='pending',
+            defaults={'name': employee.name},
+        )
+        if not created and command.name != employee.name:
+            command.name = employee.name
+            command.save(update_fields=['name', 'updated_at'])
+
+        return Response(
+            {
+                'message': 'Employee connected to device successfully.',
                 'mapping': EmployeeBiometricMappingSerializer(mapping, context={'request': request}).data,
                 'command': DeviceCommandSerializer(command).data,
             },

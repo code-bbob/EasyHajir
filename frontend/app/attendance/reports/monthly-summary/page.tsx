@@ -156,18 +156,19 @@ export default function MonthlySummaryPage() {
       acc.presentDays += Number(item.present_days || 0);
       acc.absentDays += Number(item.absent_days || 0);
       acc.absentWorkingDays += Number(item.absent_working_days || 0);
+      acc.leaveDays += Number(item.leave_days || 0);
       acc.holidays += Number(item.holidays || 0);
       acc.overtimeHours += Number(item.overtime_hours || 0);
       acc.lateDays += Number(item.late_days || 0);
       acc.workedHours += Number(item.worked_hours || 0);
       return acc;
     },
-    { totalDays: 0, workingDays: 0, presentDays: 0, absentDays: 0, absentWorkingDays: 0, holidays: 0, overtimeHours: 0, lateDays: 0, workedHours: 0 }
+    { totalDays: 0, workingDays: 0, presentDays: 0, absentDays: 0, absentWorkingDays: 0, leaveDays: 0, holidays: 0, overtimeHours: 0, lateDays: 0, workedHours: 0 }
   );
 
   const handleExportCsv = () => {
     const csv = buildCsv([
-      ['S.N.', 'Employee', 'Code', 'Total Days', 'Working Days', 'Present Days', 'Absent (WD)', 'Holidays', 'OT Hours', 'Late Days', 'Worked Hours'],
+      ['S.N.', 'Employee', 'Code', 'Total Days', 'Working Days', 'Present Days', 'Absent (WD)', 'Leave Days', 'Holidays', 'OT Hours', 'Late Days', 'Worked Hours'],
       ...(showAll ? allRows : rows).map((item: any, index: number) => [
         index + 1,
         item.employee?.name || 'Unknown',
@@ -176,6 +177,7 @@ export default function MonthlySummaryPage() {
         item.working_days ?? '-',
         item.present_days ?? '-',
         item.absent_working_days ?? '-',
+        typeof item.leave_days === 'number' ? item.leave_days : 0,
         item.holidays ?? '-',
         typeof item.overtime_hours === 'number' ? item.overtime_hours.toFixed(2) : '-',
         item.late_days ?? '-',
@@ -298,6 +300,7 @@ export default function MonthlySummaryPage() {
                       <TableHead className="w-24 text-right">Working</TableHead>
                       <TableHead className="w-24 text-right">Present</TableHead>
                       <TableHead className="w-24 text-right">Absent (WD)</TableHead>
+                      <TableHead className="w-24 text-right">Leave</TableHead>
                       <TableHead className="w-24 text-right">Holidays</TableHead>
                       <TableHead className="w-24 text-right">OT Hours</TableHead>
                       <TableHead className="w-24 text-right">Late</TableHead>
@@ -318,6 +321,7 @@ export default function MonthlySummaryPage() {
                         <TableCell className="text-right">{item.working_days ?? '-'}</TableCell>
                         <TableCell className="text-right font-medium text-emerald-600">{item.present_days ?? '-'}</TableCell>
                         <TableCell className="text-right font-medium text-rose-600">{item.absent_working_days ?? '-'}</TableCell>
+                        <TableCell className="text-right font-medium text-blue-600">{typeof item.leave_days === 'number' ? item.leave_days : 0}</TableCell>
                         <TableCell className="text-right text-muted-foreground">{item.holidays ?? '-'}</TableCell>
                         <TableCell className="text-right font-medium text-amber-600">{typeof item.overtime_hours === 'number' ? item.overtime_hours.toFixed(2) : '-'}</TableCell>
                         <TableCell className="text-right font-medium text-amber-600">{item.late_days ?? '-'}</TableCell>
@@ -330,6 +334,7 @@ export default function MonthlySummaryPage() {
                       <TableCell className="text-right">{totals.workingDays}</TableCell>
                       <TableCell className="text-right text-emerald-600">{totals.presentDays}</TableCell>
                       <TableCell className="text-right text-rose-600">{totals.absentWorkingDays}</TableCell>
+                      <TableCell className="text-right text-blue-600">{totals.leaveDays}</TableCell>
                       <TableCell className="text-right text-muted-foreground">{totals.holidays}</TableCell>
                       <TableCell className="text-right text-amber-600">{totals.overtimeHours.toFixed(2)}</TableCell>
                       <TableCell className="text-right text-amber-600">{totals.lateDays}</TableCell>

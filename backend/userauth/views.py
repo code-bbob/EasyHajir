@@ -12,6 +12,17 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from .models import Otp
 
+
+class AdminCreateUserView(APIView):
+    """Admin-only user creation, aliased from attendance.user_management_views.
+
+    Lives here so the frontend's `/userauth/api/users/create/` path resolves.
+    """
+    def post(self, request, *args, **kwargs):
+        from attendance.user_management_views import CreateUserAPIView
+
+        return CreateUserAPIView.as_view()(request, *args, **kwargs)
+
 User = get_user_model()
 def generate_otp():
   random_number = random.randint(100000, 999999)

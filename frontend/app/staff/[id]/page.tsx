@@ -2,7 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { ArrowLeft, Calendar, CalendarCheck, Clock, CheckCircle2, XCircle, AlertCircle, Wallet, Plus, Trash2, Loader, Pencil, Banknote, Hourglass, Download, FileDown, ArrowDownUp, ListOrdered } from 'lucide-react';
+import { ArrowLeft, Calendar, CalendarCheck, CalendarDays, CalendarOff, Clock, CheckCircle2, XCircle, AlertCircle, Wallet, Plus, Trash2, Loader, Pencil, Banknote, Hourglass, Download, FileDown, ArrowDownUp, ListOrdered } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
@@ -56,6 +56,7 @@ interface AttendanceDayReport {
   attendance_date_ad?: string;
   attendance_date_bs?: string;
   present?: boolean;
+  leave?: 'full' | 'am' | 'pm' | null;
   is_working_day?: boolean;
   holiday?: string | null;
   first_check_in?: string | null;
@@ -156,7 +157,7 @@ export default function StaffDetailPage() {
   const initialFormat = useMemo(() => getDateFormatPreference(), []);
   const initialBounds = useMemo(() => getMonthToDateBounds(initialFormat), [initialFormat]);
   const [dateFormat, setDateFormat] = useState<'ad' | 'bs'>(initialFormat);
-  const [activeTab, setActiveTab] = useState<'attendance' | 'statement'>('attendance');
+  const [activeTab, setActiveTab] = useState<'attendance' | 'statement' | 'leaves'>('attendance');
 
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [attendanceReport, setAttendanceReport] = useState<MonthlyAttendanceReport | null>(null);
@@ -164,6 +165,10 @@ export default function StaffDetailPage() {
   const [statementLoading, setStatementLoading] = useState(false);
   const [statementError, setStatementError] = useState<string | null>(null);
   const [statementRefreshKey, setStatementRefreshKey] = useState(0);
+  const [leaveBalances, setLeaveBalances] = useState<any[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
+  const [leaveLoading, setLeaveLoading] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const [transactionFormOpen, setTransactionFormOpen] = useState(false);
   const [transactionDeleteLoading, setTransactionDeleteLoading] = useState<number | null>(null);
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
@@ -188,18 +193,16 @@ export default function StaffDetailPage() {
     is_hourly: false,
     hourly_rate: '',
   });
-  const [assignForm, setAssignForm] = useState({ branchId: '', departmentId: '' });
-  const [assignSaving, setAssignSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const employeeDays = attendanceReport?.rows?.[0]?.days || [];
   const visibleEmployeeDays = showWorkingOnly
     ? employeeDays.filter((day) => Boolean(day?.is_working_day))
     : employeeDays;
-  const totalDays = visibleEmployeeDays.length;
   const workingDays = visibleEmployeeDays.filter((day) => Boolean(day?.is_working_day)).length;
   const presentDays = visibleEmployeeDays.filter((day) => Boolean(day?.is_working_day) && Boolean(day?.present)).length;
-  const absentDays = workingDays - presentDays;
+  const leaveDays = visibleEmployeeDays.filter((day) => Boolean(day?.is_working_day) && Boolean(day?.leave) && !Boolean(day?.present)).length;
+  const absentDays = workingDays - presentDays - leaveDays;
   const lateDays = visibleEmployeeDays.filter((day) => Number(day?.late_seconds || 0) > 0).length;
   const earlyDays = visibleEmployeeDays.filter((day) => Number(day?.early_seconds || 0) > 0).length;
   const workedHours = visibleEmployeeDays.reduce((sum, day) => sum + Number(day?.worked_hours || 0), 0).toFixed(2);
@@ -237,17 +240,11 @@ export default function StaffDetailPage() {
       is_hourly: Boolean(employee.is_hourly),
       hourly_rate: employee.hourly_rate != null ? String(employee.hourly_rate) : '',
     });
-
-    setAssignForm({
-      branchId: employee.branch?.id ? String(employee.branch.id) : '',
-      departmentId: employee.department?.id ? String(employee.department.id) : '',
-    });
   }, [employee]);
 
   const loadAttendance = useCallback(async (start = reportStartDate, end = reportEndDate, format = dateFormat) => {
     setAttendanceLoading(true);
     setAttendanceError(null);
-    console.log("Here for format", format)
     try {
       const response = await apiClient.dashboard.getMonthlySummaryDetailed({
         startDate: start,
@@ -342,6 +339,39 @@ export default function StaffDetailPage() {
     };
   }, [staffId, reportStartDate, reportEndDate, dateFormat, statementRefreshKey]);
 
+  // Load leave balances and requests for this employee
+  useEffect(() => {
+    if (!staffId) return;
+    let cancelled = false;
+
+    const loadLeaveData = async () => {
+      setLeaveLoading(true);
+      setLeaveError(null);
+      try {
+        const currentYear = new Date().getFullYear();
+        const [balancesRes, requestsRes] = await Promise.all([
+          apiClient.leave.adminBalances({ employeeId: staffId, year: currentYear }),
+          apiClient.leave.adminRequests({ employeeId: staffId, year: currentYear }),
+        ]);
+        if (!cancelled) {
+          setLeaveBalances(balancesRes?.balances || []);
+          setLeaveRequests(requestsRes?.requests || []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLeaveBalances([]);
+          setLeaveRequests([]);
+          setLeaveError(err instanceof Error ? err.message : 'Failed to load leave data');
+        }
+      } finally {
+        if (!cancelled) setLeaveLoading(false);
+      }
+    };
+
+    loadLeaveData();
+    return () => { cancelled = true; };
+  }, [staffId]);
+
   const handleExportCsv = () => {
     if (!employeeDays.length) return;
 
@@ -435,24 +465,6 @@ export default function StaffDetailPage() {
       setSaveError(err instanceof Error ? err.message : 'Failed to update employee');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleAssign = async () => {
-    setAssignSaving(true);
-    setSaveError(null);
-
-    try {
-      const updated = await apiClient.employees.update(staffId, {
-        branch_id: assignForm.branchId || '',
-        department_id: assignForm.departmentId || '',
-      });
-
-      setEmployee(updated);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to update assignment');
-    } finally {
-      setAssignSaving(false);
     }
   };
 
@@ -596,66 +608,7 @@ export default function StaffDetailPage() {
         />
       </div>
 
-      {/* Branch & Department assignment */}
-      <div className="bg-card border border-line rounded-xl p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Branch &amp; Department</h2>
-            <p className="mt-0.5 text-[0.78125rem] text-muted">
-              Assign this employee to a branch and department.
-            </p>
-          </div>
-          <Button
-            variant="destructive"
-            size="sm"
-            className="gap-2 rounded-full px-5"
-            onClick={handleDeleteEmployee}
-            disabled={deleting}
-          >
-            {deleting ? <Loader className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            Delete employee
-          </Button>
-        </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Branch</label>
-            <select
-              className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink focus:border-ochre focus:outline-none"
-              value={assignForm.branchId}
-              onChange={(event) => setAssignForm((current) => ({ ...current, branchId: event.target.value, departmentId: '' }))}
-            >
-              <option value="">No branch</option>
-              {branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>{branch.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-2">
-            <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Department</label>
-            <select
-              className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink focus:border-ochre focus:outline-none"
-              value={assignForm.departmentId}
-              onChange={(event) => setAssignForm((current) => ({ ...current, departmentId: event.target.value }))}
-            >
-              <option value="">No department</option>
-              {departmentOptions.map((department) => (
-                <option key={department.id} value={department.id}>{department.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {saveError && (
-          <div className="rounded-lg border border-destructive/30 bg-absent-soft px-4 py-3 text-sm font-medium text-destructive">
-            {saveError}
-          </div>
-        )}
-
-        <Button onClick={handleAssign} disabled={assignSaving} className="rounded-full px-6">
-          {assignSaving ? 'Saving…' : 'Save assignment'}
-        </Button>
-      </div>
 
       <Dialog
         open={isEditing}
@@ -755,7 +708,7 @@ export default function StaffDetailPage() {
               Hourly employee (posts transactions on checkout)
             </label>
           </div>
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="mt-6 flex flex-wrap items-center gap-2">
             <Button onClick={handleSaveEmployee} disabled={saving} className="rounded-full px-6">
               {saving ? 'Saving…' : 'Save changes'}
             </Button>
@@ -766,6 +719,18 @@ export default function StaffDetailPage() {
             >
               Cancel
             </Button>
+            <div className="ml-auto">
+              <Button
+                variant="destructive"
+                size="sm"
+                className="gap-2 rounded-full px-5"
+                onClick={handleDeleteEmployee}
+                disabled={deleting}
+              >
+                {deleting ? <Loader className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Delete employee
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -785,6 +750,13 @@ export default function StaffDetailPage() {
           >
             <Wallet className="size-4" />
             Statement
+          </TabsTrigger>
+          <TabsTrigger
+            value="leaves"
+            className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-5 py-2 text-[0.84375rem] font-medium text-muted transition-colors hover:text-ink data-active:bg-white/90 data-active:text-ink data-active:font-semibold data-active:shadow-[0_1px_4px_rgba(34,30,23,0.14)]"
+          >
+            <CalendarDays className="size-4" />
+            Leaves
           </TabsTrigger>
         </TabsList>
 
@@ -820,17 +792,7 @@ export default function StaffDetailPage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-              <Ticket
-                compact
-                label="Days"
-                value={totalDays}
-                meta="In range"
-                foot="Total days"
-                icon={<ListOrdered className="size-4" />}
-                iconBg="var(--ochre-soft)"
-                iconColor="var(--ochre)"
-              />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
               <Ticket
                 compact
                 label="Working"
@@ -850,6 +812,16 @@ export default function StaffDetailPage() {
                 icon={<CheckCircle2 className="size-4" />}
                 iconBg="var(--present-soft)"
                 iconColor="var(--present)"
+              />
+              <Ticket
+                compact
+                label="Leave"
+                value={leaveDays}
+                meta="Approved"
+                foot="On leave"
+                icon={<CalendarOff className="size-4" />}
+                iconBg="blue-50"
+                iconColor="rgb(59 130 246)"
               />
               <Ticket
                 compact
@@ -951,6 +923,10 @@ export default function StaffDetailPage() {
                     </span>,
                     !day.is_working_day ? (
                       <StatusPill key="status" tone="off">Day off</StatusPill>
+                    ) : day.leave ? (
+                      <StatusPill key="status" tone="leave">
+                        {day.leave === 'full' ? 'On Leave' : `Leave (${day.leave === 'am' ? 'First half' : 'Second half'})`}
+                      </StatusPill>
                     ) : (
                       <StatusPill key="status" tone={day.present ? 'present' : 'absent'}>
                         {day.present ? 'Present' : 'Absent'}
@@ -1092,6 +1068,99 @@ export default function StaffDetailPage() {
             )}
           </div>
         </TabsContent>
+
+        <TabsContent value="leaves">
+          <div className="bg-card border border-line rounded-xl p-6 space-y-6">
+            <div>
+              <h2 className="font-heading text-[1.1875rem] font-semibold leading-snug text-ink">Leaves</h2>
+              <p className="mt-0.5 text-[0.78125rem] text-muted">Balances and request history for {new Date().getFullYear()}</p>
+            </div>
+
+            {leaveLoading ? (
+              <div className="space-y-2">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : leaveError ? (
+              <div className="text-sm text-destructive">{leaveError}</div>
+            ) : (
+              <>
+                {/* Balances */}
+                <div>
+                  <h3 className="mb-3 font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Balances</h3>
+                  {leaveBalances.length === 0 ? (
+                    <p className="text-sm text-muted">No leave balances found for this year.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {leaveBalances.map((b) => (
+                        <div key={b.id} className="rounded-lg border border-line p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-sm">{b.leave_type?.name || 'Unknown'}</span>
+                            <span className="font-mono text-[0.6875rem] text-muted">{b.year}</span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                            <div>
+                              <p className="font-mono text-lg font-semibold text-ink">{b.allocated_days}</p>
+                              <p className="text-[0.625rem] text-muted uppercase">Allocated</p>
+                            </div>
+                            <div>
+                              <p className="font-mono text-lg font-semibold text-ochre">{b.used_days}</p>
+                              <p className="text-[0.625rem] text-muted uppercase">Used</p>
+                            </div>
+                            <div>
+                              <p className="font-mono text-lg font-semibold text-present">{b.available_days}</p>
+                              <p className="text-[0.625rem] text-muted uppercase">Available</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Requests */}
+                <div>
+                  <h3 className="mb-3 font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Requests</h3>
+                  {leaveRequests.length === 0 ? (
+                    <p className="text-sm text-muted">No leave requests found for this year.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="mt-1 w-full border-separate border-spacing-0">
+                        <thead>
+                          <tr>
+                            {['Type', 'Duration', 'From', 'To', 'Days', 'Status'].map((h) => (
+                              <th key={h} className="border-b border-line px-1.5 pb-2 pt-1 text-left font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-[#9AA1AE]">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {leaveRequests.map((req) => (
+                            <tr key={req.id} className="even:bg-[#F6F2E9]">
+                              <td className="px-1.5 py-3 text-[0.84375rem] font-medium">{req.leave_type?.name || '—'}</td>
+                              <td className="px-1.5 py-3 text-[0.84375rem]">
+                                {req.leave_duration === 'full' ? 'Full day' : req.leave_duration === 'am' ? 'First half' : 'Second half'}
+                              </td>
+                              <td className="px-1.5 py-3 font-mono text-[0.8125rem]">{req.start_date_bs || req.start_date}</td>
+                              <td className="px-1.5 py-3 font-mono text-[0.8125rem]">{req.end_date_bs || req.end_date}</td>
+                              <td className="px-1.5 py-3 font-mono text-[0.8125rem] text-right">{req.days}</td>
+                              <td className="px-1.5 py-3">
+                                <StatusPill tone={req.status === 'approved' ? 'present' : req.status === 'rejected' ? 'absent' : 'off'}>
+                                  {req.status}
+                                </StatusPill>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </TabsContent>
       </Tabs>
 
       {transactionFormOpen && (
@@ -1110,11 +1179,12 @@ export default function StaffDetailPage() {
   );
 }
 
-function StatusPill({ tone, children }: { tone: 'present' | 'absent' | 'off'; children: React.ReactNode }) {
+function StatusPill({ tone, children }: { tone: 'present' | 'absent' | 'off' | 'leave'; children: React.ReactNode }) {
   const styles: Record<typeof tone, string> = {
     present: 'bg-present-soft text-present',
     absent: 'bg-absent-soft text-absent',
     off: 'border border-dashed border-muted-foreground/50 text-muted-foreground',
+    leave: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400',
   };
   return (
     <span
@@ -1190,17 +1260,17 @@ function Ticket({
     <div className="min-w-0">
       <div
         className={cn(
-          'relative rounded-t-[10px] border border-line border-b-0 bg-card px-5 pb-4 pt-5',
+          'relative rounded-t-[10px] border border-line border-b-0 bg-card px-3 pb-3 pt-4 sm:px-5 sm:pb-4 sm:pt-5',
           flag && 'border-[#D9BFB2] bg-absent-soft',
           compact && 'px-3 pb-3 pt-4'
         )}
       >
         <div className="flex items-start justify-between gap-2">
-          <span className={cn('text-[0.8125rem] font-medium text-muted', flag && 'text-[#6E3123]', compact && 'text-[0.6875rem]')}>
+          <span className={cn('text-[0.6875rem] font-medium text-muted sm:text-[0.8125rem]', flag && 'text-[#6E3123]', compact && 'text-[0.6875rem]')}>
             {label}
           </span>
           <span
-            className="flex size-[30px] shrink-0 items-center justify-center rounded-full"
+            className="flex size-[26px] shrink-0 items-center justify-center rounded-full sm:size-[30px]"
             style={{ background: iconBg, color: iconColor }}
           >
             {icon}
@@ -1208,19 +1278,19 @@ function Ticket({
         </div>
         <div
           className={cn(
-            'mt-3 font-mono font-semibold leading-none tracking-[-0.5px]',
-            compact ? 'text-[1.1875rem]' : 'text-[1.75rem]'
+            'mt-2 font-mono font-semibold leading-none tracking-[-0.5px] truncate sm:mt-3',
+            compact ? 'text-[1.1875rem]' : 'text-[1.25rem] sm:text-[1.75rem]'
           )}
         >
           {value}
-          {valueSuffix && <span className={cn('font-semibold', compact ? 'text-[0.78125rem]' : 'text-[0.9375rem]')}>{valueSuffix}</span>}
+          {valueSuffix && <span className={cn('font-semibold', compact ? 'text-[0.78125rem]' : 'text-[0.78125rem] sm:text-[0.9375rem]')}>{valueSuffix}</span>}
         </div>
-        {meta && <div className={cn('mt-1.5 text-xs text-muted', flag && 'text-[#6E3123]')}>{meta}</div>}
+        {meta && <div className={cn('mt-1 text-[0.6875rem] text-muted sm:mt-1.5 sm:text-xs', flag && 'text-[#6E3123]')}>{meta}</div>}
       </div>
       <div className={cn('ticket-perf', flag && 'ticket-perf-flag')} />
       <div
         className={cn(
-          'rounded-b-[10px] border border-line border-t-0 bg-card px-5 py-2.5 font-mono text-[0.65625rem] tracking-[0.03em] text-muted',
+          'rounded-b-[10px] border border-line border-t-0 bg-card px-3 py-2 font-mono text-[0.625rem] tracking-[0.03em] text-muted sm:px-5 sm:py-2.5 sm:text-[0.65625rem]',
           flag && 'border-[#D9BFB2] bg-absent-soft text-[#6E3123]',
           compact && 'px-3 py-2'
         )}

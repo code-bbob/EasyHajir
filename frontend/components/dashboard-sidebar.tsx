@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LayoutDashboard, Wallet, X } from "lucide-react";
+import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LayoutDashboard, Wallet, CalendarOff, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/lib/hooks/useAuth";
 import {
   Sidebar,
   SidebarContent,
@@ -126,6 +127,8 @@ export function DashboardSidebar({
   const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
+  const { user } = useAuth();
+  const isAdmin = Boolean(user?.is_admin);
   // On mobile the sidebar renders inside a Sheet — always show full content
   const collapsed = !isMobile && state === "collapsed";
 
@@ -211,16 +214,20 @@ export function DashboardSidebar({
   const isActive = (path: string, prefix: string) =>
     path === prefix || path.startsWith(`${prefix}/`);
 
-  const navItems = [
+  const ALL_NAV_ITEMS = [
     { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, active: isActive(pathname, "/dashboard") || pathname === "/" },
     { key: "attendance", label: "Attendance", Icon: ListChecks, active: isActive(pathname, "/attendance") },
+    { key: "leave", label: "Leave", Icon: CalendarOff, active: isActive(pathname, "/leave") },
     { key: "staff", label: "Staff Directory", Icon: Users, active: isActive(pathname, "/staff") || isActive(pathname, "/dashboard/staff") },
     { key: "transactions", label: "Transactions", Icon: Wallet, active: isActive(pathname, "/transactions") },
   ] as const;
 
-  const onNav = (key: (typeof navItems)[number]["key"]) => {
+  const navItems = ALL_NAV_ITEMS.filter((item) => item.key !== "leave" || isAdmin);
+
+  const onNav = (key: (typeof ALL_NAV_ITEMS)[number]["key"]) => {
     if (key === "dashboard") onViewDashboard?.();
     if (key === "attendance") onViewAttendance?.();
+    if (key === "leave") router.push("/leave");
     if (key === "staff") onViewStaff?.();
     if (key === "transactions") onViewTransactions?.();
     closeMobileNav();

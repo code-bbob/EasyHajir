@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Navbar } from '@/components/Navbar'
-import { AttendanceReportTabs } from '@/components/attendance-report-tabs'
 import { DashboardSidebar } from '@/components/dashboard-sidebar'
 import { SidebarRight } from '@/components/sidebar-right'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -99,7 +98,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 	const totalEmployees = attendanceData?.stats?.total_employees ?? 0
 	const presentCount = attendanceData?.stats?.present_today ?? 0
-	const absentCount = attendanceData?.stats?.absent_today ?? Math.max(totalEmployees - presentCount, 0)
+	const leaveCount = (attendanceData?.attendance_rows || []).filter((row) => row.leave && !row.present).length
+	const absentCount = Math.max(totalEmployees - presentCount - leaveCount, 0)
 
 	const infoItems = useMemo(
 		() => [

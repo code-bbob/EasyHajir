@@ -116,6 +116,7 @@ export interface AttendanceRow {
     name: string;
   };
   present: boolean;
+  leave?: 'full' | 'am' | 'pm' | null;
   check_in?: string | null;
   check_out?: string | null;
   break_sessions?: Array<{
@@ -649,7 +650,7 @@ class ApiClient {
     workingDays: {
       get: () =>
         this.request<any>('/enterprise/api/working-days/'),
-      update: (data: { working_days: number[]; department_id?: number | null }) =>
+      update: (data: { working_days: number[]; department_id?: number | null; branch_id?: number | null }) =>
         this.request<any>('/enterprise/api/working-days/', {
           method: 'POST',
           body: JSON.stringify(data),
@@ -755,6 +756,66 @@ class ApiClient {
 
     listDevices: () =>
       this.request<any>('/enterprise/api/biometric/devices/'),
+  };
+
+  // Leave management endpoints
+  leave = {
+    types: () =>
+      this.request<{ leave_types: any[] }>('/leave/api/leave/types/'),
+
+    createType: (data: { name: string; code?: string; description?: string; default_days?: number; is_paid?: boolean; max_consecutive_days?: number | null; active?: boolean }) =>
+      this.request<any>('/leave/api/leave/types/create/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+
+    updateType: (id: number, data: Record<string, any>) =>
+      this.request<any>(`/leave/api/leave/types/${id}/`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+
+    deleteType: (id: number) =>
+      this.request<any>(`/leave/api/leave/types/${id}/`, {
+        method: 'DELETE',
+      }),
+
+    adminRequests: (options: { year?: number; status?: string; employeeId?: number; leaveTypeId?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (options.year) params.append('year', String(options.year));
+      if (options.status) params.append('status', options.status);
+      if (options.employeeId) params.append('employee_id', String(options.employeeId));
+      if (options.leaveTypeId) params.append('leave_type_id', String(options.leaveTypeId));
+      const queryString = params.toString();
+      return this.request<{ requests: any[] }>(`/leave/api/leave/requests/admin/${queryString ? `?${queryString}` : ''}`);
+    },
+
+    submit: (data: { employee_id: number; leave_type_id: number; start_date: string; end_date?: string; leave_duration?: 'full' | 'am' | 'pm'; reason?: string }) =>
+      this.request<any>('/leave/api/leave/requests/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+
+    action: (requestId: number, data: { action: 'approve' | 'reject' | 'cancel'; reason?: string }) =>
+      this.request<any>(`/leave/api/leave/requests/${requestId}/action/`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+
+    adminBalances: (options: { year?: number; employeeId?: number; leaveTypeId?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (options.year) params.append('year', String(options.year));
+      if (options.employeeId) params.append('employee_id', String(options.employeeId));
+      if (options.leaveTypeId) params.append('leave_type_id', String(options.leaveTypeId));
+      const queryString = params.toString();
+      return this.request<{ balances: any[] }>(`/leave/api/leave/balances/admin/${queryString ? `?${queryString}` : ''}`);
+    },
+
+    adjustBalance: (data: { employee_id: number; leave_type_id: number; year: number; allocated_days: number }) =>
+      this.request<any>('/leave/api/leave/balances/adjust/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   };
 }
 

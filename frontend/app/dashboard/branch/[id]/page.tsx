@@ -2,27 +2,24 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { useApi } from '@/lib/hooks/useApi';
 import { apiClient, type BranchDashboardData } from '@/lib/api-client';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useFilters } from '@/hooks/useFilters';
-import { Navbar } from '@/components/Navbar';
 import { DashboardSidebar } from '@/components/dashboard-sidebar';
 import { SidebarRight } from '@/components/sidebar-right';
 
 // shadcn UI Components
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 
-// Recharts for Data Visualization
+// Icons
 import { Users, UserCheck, UserX, Clock, ChevronLeft } from 'lucide-react';
 
 export default function BranchDetailPage() {
-  const { user, loading: authLoading, isAuthenticated } = useAuth();
+  const { loading: authLoading, isAuthenticated } = useAuth();
   const router = useRouter();
   const params = useParams();
   const branchId = params.id as string;
@@ -114,10 +111,10 @@ export default function BranchDetailPage() {
 
   const totalEmployees = branchData.branch?.stats?.total_employees || 0;
   const presentCount = branchData.branch?.stats?.present_today || 0;
-  const absentCount = totalEmployees - presentCount;
-  const avgWorkHours = (branchData.branch?.stats?.average_worked_hours || 0).toFixed(1);
-
   const attendanceRows = branchData.branch?.attendance_rows || [];
+  const leaveCount = attendanceRows.filter((row: any) => row.leave && !row.present).length;
+  const absentCount = Math.max(totalEmployees - presentCount - leaveCount, 0);
+
   const branchName = branchData.branch?.name || 'Branch';
 
   return (
@@ -250,12 +247,12 @@ export default function BranchDetailPage() {
 
             <Card className="shadow-sm border-border/50">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Avg Hours</CardTitle>
+                <CardTitle className="text-sm font-medium">On Leave</CardTitle>
                 <Clock className="h-4 w-4 text-blue-500" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{avgWorkHours}h</div>
-                <p className="text-xs text-muted-foreground">Per employee</p>
+                <div className="text-2xl font-bold">{leaveCount}</div>
+                <p className="text-xs text-muted-foreground">Approved leaves today</p>
               </CardContent>
             </Card>
           </div>
@@ -286,12 +283,14 @@ export default function BranchDetailPage() {
                         <TableCell>
                           <span
                             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              row.present
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                                : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
+                              row.leave
+                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
+                                : row.present
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+                                  : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
                             }`}
                           >
-                            {row.present ? 'Present' : 'Absent'}
+                            {row.leave ? 'On Leave' : row.present ? 'Present' : 'Absent'}
                           </span>
                         </TableCell>
                         <TableCell>

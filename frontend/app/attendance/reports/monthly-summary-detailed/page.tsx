@@ -257,6 +257,9 @@ export default function MonthlySummaryDetailedPage() {
       ['S.N.', 'Employee', 'Code', ...reportDates, 'Present Days', 'Absent Days', 'Late Days', 'Worked Hours'],
       ...(data?.rows || []).map((item: any, index: number) => {
         const dayValues = (item.days || []).map((day: any) => {
+          if (day?.leave && !day?.present) {
+            return day.leave === 'full' ? 'L' : '½';
+          }
           if (!day?.present) return 'A';
           if (Number(day?.late_seconds || 0) > 0) return 'L';
           if (Number(day?.early_seconds || 0) > 0) return 'E';
@@ -458,6 +461,7 @@ export default function MonthlySummaryDetailedPage() {
 
                       if (meta?.holiday) return 'H';
                       if (!meta?.is_working_day) return day?.present ? 'P*' : 'O';
+                      if (day?.leave && !day?.present) return day.leave === 'full' ? 'L' : '½';
                       if (!day?.present) return 'A';
                       if (Number(day?.late_seconds || 0) > 0) return 'L';
                       if (Number(day?.early_seconds || 0) > 0) return 'E';
@@ -477,8 +481,9 @@ export default function MonthlySummaryDetailedPage() {
                           else if (v === 'P*') colorClass = 'text-amber-500 ';
                           else if (v === 'P') colorClass = 'text-emerald-600 ';
                           else if (v === 'A') colorClass = 'text-rose-600 ';
-                          else if (v === 'L') colorClass = 'text-amber-500';
-                          else if (v === 'E') colorClass = 'text-blue-500 ';
+                          else if (v === 'L') colorClass = 'text-blue-600 font-semibold ';
+                          else if (v === '½') colorClass = 'text-violet-600 font-semibold ';
+                          else if (v === 'E') colorClass = 'text-amber-500 ';
 
                           return (
                             <TableCell key={j} className={`text-center ${colorClass}`}>
@@ -487,7 +492,7 @@ export default function MonthlySummaryDetailedPage() {
                           );
                         })}
 
-                        <TableCell>{visibleDayValues.filter((v) => v !== 'A' && v !== 'O').length}</TableCell>
+                        <TableCell>{visibleDayValues.filter((v) => v !== 'A' && v !== 'O' && v !== 'L' && v !== '½').length}</TableCell>
                         <TableCell>{visibleDayValues.filter((v) => v === 'A' || v === 'O').length}</TableCell>
                         <TableCell>{visibleDayValues.filter((v) => v === 'L').length}</TableCell>
                         <TableCell>

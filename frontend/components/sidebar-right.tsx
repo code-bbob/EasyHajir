@@ -17,22 +17,26 @@ export function SidebarRight({ ...props }: React.ComponentProps<'div'>) {
     <div
       aria-hidden={!isOpen}
       className={
-        `fixed inset-y-0 right-0 z-30 hidden lg:block transform transition-transform duration-300 ease-in-out ` +
+        `fixed inset-y-0 right-0 z-30 hidden w-80 max-w-[85vw] lg:block transform transition-transform duration-300 ease-in-out ` +
         (isOpen ? 'translate-x-0' : 'translate-x-full')
       }
       {...props}
     >
-      <div className="flex h-full flex-col border-l border-sidebar-border bg-gradient-to-b from-sidebar/80 via-sidebar/50 to-sidebar/80 backdrop-blur-2xl overflow-hidden">
-        <SidebarContent className="min-h-0 flex-1 overflow-y-auto py-4">
-          <div className="space-y-3">
-            <section className="space-y-2">
-                    <p className="text-sm  text-center border-b border-black/20 pb-2 mb-4 font-bold text-black px-1">AD Calendar</p>
-              <AdCalendar key={selection.ad} selectedDate={selection.ad} onDateSelect={setSelection} />
+      <div className="flex h-full flex-col overflow-hidden border-l border-line/70 bg-paper text-foreground shadow-2xl backdrop-blur-xl">
+        <SidebarContent className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+          <div className="space-y-4">
+            <section className="w-full rounded-2xl border border-line/70 bg-surface p-3 shadow-sm">
+              <p className="mb-2 border-b border-line/70 pb-2 text-center font-mono text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                AD Calendar
+              </p>
+              <AdCalendar variant="light" key={selection.ad} selectedDate={selection.ad} onDateSelect={setSelection} />
             </section>
 
-            <section className="space-y-2">
-                    <p className="text-sm  text-center border-t border-b border-black/20 pt-4 pb-2 mb-4 font-bold text-black px-1">BS Calendar</p>
-              <NepaliBSCalendar key={selection.bs} selectedDate={selection.bs} onDateSelect={setSelection} />
+            <section className="w-full rounded-2xl border border-line/70 bg-surface p-3 shadow-sm">
+              <p className="mb-2 border-b border-line/70 pb-2 text-center font-mono text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                BS Calendar
+              </p>
+              <NepaliBSCalendar variant="light" key={selection.bs} selectedDate={selection.bs} onDateSelect={setSelection} />
             </section>
           </div>
         </SidebarContent>

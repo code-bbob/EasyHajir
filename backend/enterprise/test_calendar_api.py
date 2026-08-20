@@ -144,6 +144,40 @@ class HolidayWorkingDaysAPITests(TestCase):
         self.department.refresh_from_db()
         self.assertEqual(self.department.working_days, [0, 1, 2, 3, 4, 6])
 
+    def test_working_days_get_includes_branches_and_departments(self):
+        get_response = self.client.get('/enterprise/api/working-days/')
+        self.assertEqual(get_response.status_code, 200)
+        data = get_response.json()
+        self.assertIn('branches', data)
+        self.assertIn('departments', data)
+        branch_entry = next(b for b in data['branches'] if b['id'] == self.branch.id)
+        self.assertEqual(branch_entry['name'], 'Head Office')
+        self.assertEqual(branch_entry['working_days'], [0, 1, 2, 3, 4, 6])
+        department_entry = next(d for d in data['departments'] if d['id'] == self.department.id)
+        self.assertEqual(department_entry['working_days'], [0, 1, 2, 3, 4, 6])
+
+    def test_working_days_update_branch(self):
+        update = self.client.post(
+            '/enterprise/api/working-days/',
+            {'working_days': [0, 1, 2, 3, 4], 'branch_id': self.branch.id},
+            format='json',
+        )
+        self.assertEqual(update.status_code, 200, update.content)
+        self.branch.refresh_from_db()
+        self.assertEqual(self.branch.working_days, [0, 1, 2, 3, 4])
+
+        get_response = self.client.get('/enterprise/api/working-days/')
+        branch_entry = next(b for b in get_response.json()['branches'] if b['id'] == self.branch.id)
+        self.assertEqual(branch_entry['working_days'], [0, 1, 2, 3, 4])
+
+    def test_working_days_update_invalid_branch_rejected(self):
+        update = self.client.post(
+            '/enterprise/api/working-days/',
+            {'working_days': [0, 1, 2, 3, 4], 'branch_id': 9999},
+            format='json',
+        )
+        self.assertEqual(update.status_code, 404)
+
     def test_invalid_working_days_rejected(self):
         update = self.client.post(
             '/enterprise/api/working-days/',

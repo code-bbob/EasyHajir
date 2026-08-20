@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 import { AddDepartmentModal } from '@/components/AddDepartmentModal';
 import { DateFormatPreferences } from '@/components/DateFormatPreferences';
 import { HolidayManager } from '@/components/HolidayManager';
+import { LeaveTypeManager, type LeaveType } from '@/components/LeaveTypeManager';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, CalendarDays } from 'lucide-react';
+import { Building2, CalendarDays, Settings2 } from 'lucide-react';
 
 export default function SettingsPage() {
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
@@ -18,10 +19,24 @@ export default function SettingsPage() {
   const [editingDeptId, setEditingDeptId] = useState<number | null>(null);
   const [deptForm, setDeptForm] = useState<Record<string, any>>({});
   const [activeTab, setActiveTab] = useState('departments');
+  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
 
   useEffect(() => {
     loadData();
   }, []);
+
+  const loadLeaveTypes = useCallback(async () => {
+    try {
+      const types = await apiClient.leave.types();
+      setLeaveTypes(types.leave_types || []);
+    } catch (err) {
+      console.error('Failed to load leave types', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLeaveTypes();
+  }, [loadLeaveTypes]);
 
   const loadData = async () => {
     setLoading(true);
@@ -101,6 +116,10 @@ export default function SettingsPage() {
           <TabsTrigger value="preferences" className="gap-1.5 rounded-lg px-4 py-1.5">
             <CalendarDays className="size-4" />
             Preferences
+          </TabsTrigger>
+          <TabsTrigger value="leave-types" className="gap-1.5 rounded-lg px-4 py-1.5">
+            <Settings2 className="size-4" />
+            Leave Types
           </TabsTrigger>
         </TabsList>
 
@@ -204,6 +223,16 @@ export default function SettingsPage() {
             </p>
           </div>
           <DateFormatPreferences />
+        </TabsContent>
+
+        <TabsContent value="leave-types" className="space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Leave Types</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Define the leave categories available to employees — sick, annual, maternity, etc.
+            </p>
+          </div>
+          <LeaveTypeManager leaveTypes={leaveTypes} onUpdate={loadLeaveTypes} />
         </TabsContent>
       </Tabs>
 

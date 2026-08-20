@@ -15,6 +15,15 @@ class EmployeeTransaction(models.Model):
     # Manual transactions (salary paid, advance paid, etc.) leave this False so
     # the daily auto-post can be updated in place without touching manual ones.
     daily_salary = models.BooleanField(default=False)
+    # Auto-posted paid-leave transactions link back to the leave request so
+    # they can be reversed when the leave is cancelled.
+    leave_request = models.ForeignKey(
+        'leave.LeaveRequest',
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name='transactions',
+    )
 
     class Meta:
         ordering = ['-date']

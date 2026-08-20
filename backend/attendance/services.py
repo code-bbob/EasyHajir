@@ -468,12 +468,20 @@ def get_filtered_employees_queryset(branch_id=None, department_id=None, enterpri
     return employees.order_by('name', 'employee_code')
 
 
-def build_dashboard_rows_for_employees(employees, attendance_date=None):
+def build_dashboard_rows_for_employees(employees, attendance_date=None, leave_markers=None):
     attendance_date = attendance_date or timezone.localdate()
     employees = list(employees)
     employee_ids = [employee.id for employee in employees]
     if not employee_ids:
         return []
+
+    if leave_markers is None:
+        from leave.services import leave_markers_for_range
+        enterprise = employees[0].enterprise if employees else None
+        if enterprise is not None:
+            leave_markers = leave_markers_for_range(enterprise, attendance_date, attendance_date)
+        else:
+            leave_markers = {}
 
     summaries = {
         summary.employee_id: summary
@@ -502,10 +510,12 @@ def build_dashboard_rows_for_employees(employees, attendance_date=None):
                 or summary.last_event_time is not None
             )
         )
+        emp_leave = leave_markers.get(employee.id, {}) if leave_markers else {}
         rows.append(
             {
                 'employee': employee,
                 'present': has_attendance,
+                'leave': emp_leave.get(attendance_date),
                 'check_in': summary.first_check_in if summary else None,
                 'check_out': summary.last_check_out if summary else None,
                 'break_sessions': break_sessions,

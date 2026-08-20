@@ -158,12 +158,21 @@ class WorkingDaysAPIView(APIView):
         if enterprise is None:
             return Response({'error': 'No enterprise is mapped to this user'}, status=HTTP_403_FORBIDDEN)
 
-        from .models import Department
-        from attendance.workcalendar import get_enterprise_working_days, get_department_working_days
+        from .models import Branch, Department
+        from attendance.workcalendar import get_enterprise_working_days, get_department_working_days, get_branch_working_days
 
+        branches = Branch.objects.filter(enterprise=enterprise)
         departments = Department.objects.filter(enterprise=enterprise)
         return Response({
             'enterprise_working_days': get_enterprise_working_days(enterprise),
+            'branches': [
+                {
+                    'id': b.id,
+                    'name': b.name,
+                    'working_days': get_branch_working_days(b),
+                }
+                for b in branches.order_by('name')
+            ],
             'departments': [
                 {
                     'id': d.id,
@@ -181,6 +190,7 @@ class WorkingDaysAPIView(APIView):
 
         working_days = request.data.get('working_days')
         department_id = request.data.get('department_id')
+        branch_id = request.data.get('branch_id')
 
         if working_days in (None, ''):
             return Response({'error': 'working_days is required'}, status=HTTP_400_BAD_REQUEST)
@@ -193,6 +203,15 @@ class WorkingDaysAPIView(APIView):
         if not all(0 <= day <= 6 for day in parsed_days):
             return Response({'error': 'working_days entries must be between 0 and 6'}, status=HTTP_400_BAD_REQUEST)
 
+        if branch_id:
+            from .models import Branch
+
+            branch = Branch.objects.filter(id=branch_id, enterprise=enterprise).first()
+            if branch is None:
+                return Response({'error': 'Branch not found for your enterprise'}, status=HTTP_404_NOT_FOUND)
+            branch.working_days = sorted(parsed_days)
+            branch.save(update_fields=['working_days'])
+            return Response({'message': 'Branch working days updated', 'branch_id': branch.id})
         if department_id:
             from .models import Department
 

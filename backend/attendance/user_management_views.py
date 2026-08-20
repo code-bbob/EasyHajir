@@ -19,7 +19,14 @@ class CreateUserAPIView(APIView):
         username = request.data.get('username')
         password = request.data.get('password')
         email = request.data.get('email', '')
-        name = request.data.get('name', '')
+        name = (
+            request.data.get('name')
+            or ' '.join(
+                part
+                for part in (request.data.get('first_name'), request.data.get('last_name'))
+                if part
+            ).strip()
+        )
         if not username or not password:
             return Response(
                 {'error': 'Username and password are required'},

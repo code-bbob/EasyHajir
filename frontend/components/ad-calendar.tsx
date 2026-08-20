@@ -3,6 +3,7 @@
 import * as React from "react"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { createAdSelection, parseDateString, type CalendarSelection } from "@/lib/calendar-sync"
+import { cn } from "@/lib/utils"
 
 const AD_MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
@@ -33,6 +34,7 @@ function createAdMonthGrid(referenceDate: Date) {
 type AdCalendarProps = {
   selectedDate?: string
   onDateSelect?: (selection: CalendarSelection) => void
+  variant?: "light" | "dark"
 }
 
 type MonthState = {
@@ -40,7 +42,8 @@ type MonthState = {
   month: number
 }
 
-export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
+export function AdCalendar({ selectedDate, onDateSelect, variant = "light" }: AdCalendarProps) {
+  const dark = variant === "dark"
   const today = React.useMemo(() => {
     const d = new Date()
     return { year: d.getFullYear(), month: d.getMonth(), date: d.getDate() }
@@ -97,13 +100,17 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
     [selectedDate]
   )
 
+  const navBtnClass = dark
+    ? "inline-flex size-7 items-center justify-center rounded-full text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-white/[0.06] transition-colors"
+    : "inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+
   return (
-    <div className="w-fit">
-      <div className="flex items-center justify-between gap-2 mb-3 px-1">
+    <div className="w-full">
+      <div className="mb-3 flex items-center justify-between gap-2 px-1">
         <button
           type="button"
           onClick={goToPreviousMonth}
-          className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          className={navBtnClass}
           aria-label="Previous month"
         >
           <ChevronLeftIcon className="size-3.5" />
@@ -111,23 +118,34 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
         <button
           type="button"
           onClick={goToCurrentMonth}
-          className="text-sm font-semibold text-foreground min-w-fit"
+          className={cn(
+            "text-sm font-semibold text-foreground min-w-fit",
+            dark && "text-sidebar-foreground"
+          )}
         >
           {AD_MONTH_NAMES[month]} {year}
         </button>
         <button
           type="button"
           onClick={goToNextMonth}
-          className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          className={navBtnClass}
           aria-label="Next month"
         >
           <ChevronRightIcon className="size-3.5" />
         </button>
       </div>
-      <div className="bg-background rounded-lg p-2">
-        <div className="grid grid-cols-7 gap-1 text-center mb-1">
+      <div className={cn("rounded-xl p-3", dark ? "bg-white/[0.04]" : "bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]")}>
+        <div className="mb-1 grid grid-cols-7 gap-1 text-center">
           {AD_WEEK_DAYS.map((day) => (
-            <div key={day} className="w-8 h-6 flex items-center justify-center text-xs font-medium text-muted-foreground/70">
+            <div
+              key={day}
+              className={cn(
+                "flex h-7 items-center justify-center text-xs font-medium",
+                dark
+                  ? "w-full text-sidebar-foreground/40"
+                  : "w-full text-muted-foreground/70"
+              )}
+            >
               {day}
             </div>
           ))}
@@ -136,7 +154,12 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell, index) => {
             if (cell === null) {
-              return <div key={`empty-${index}`} className="w-8 h-8" />
+              return (
+                <div
+                  key={`empty-${index}`}
+                  className="aspect-square w-full"
+                />
+              )
             }
 
             const isToday = today.year === year && today.month === month && today.date === cell
@@ -145,14 +168,20 @@ export function AdCalendar({ selectedDate, onDateSelect }: AdCalendarProps) {
               selectedParts?.month === month &&
               selectedParts?.day === cell
 
-            const baseClass =
-              "w-8 h-8 flex items-center justify-center text-sm font-medium rounded-md cursor-pointer transition-colors select-none"
-            const stateClass =
-              isToday
-                ? "bg-primary/90 text-primary-foreground font-semibold"
+            const baseClass = cn(
+              "flex aspect-square w-full items-center justify-center rounded-md text-sm font-medium select-none transition-colors cursor-pointer"
+            )
+            const stateClass = dark
+              ? isToday
+                ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
                 : isSelected
-                ? "bg-primary/20 text-foreground font-semibold"
-                : "text-foreground/80 hover:bg-muted/60"
+                ? "bg-sidebar-primary/20 text-sidebar-foreground font-semibold"
+                : "text-sidebar-foreground/80 hover:bg-white/[0.06]"
+              : isToday
+              ? "bg-primary/90 text-primary-foreground font-semibold"
+              : isSelected
+              ? "bg-primary/20 text-foreground font-semibold"
+              : "text-foreground/80 hover:bg-muted/60"
 
             const dateSelection = createAdSelection(year, month, cell)
 
