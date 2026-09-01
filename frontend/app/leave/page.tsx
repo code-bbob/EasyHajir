@@ -137,7 +137,7 @@ export default function LeavePage() {
   const [year, setYear] = useState(new Date().getFullYear());
 
   const [employees, setEmployees] = useState<LeaveEmployee[]>([]);
-  const [leaveTypes, setLeaveTypes] = useState<{ id: number; name: string; code: string; active: boolean }[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<{ id: number; name: string; code: string; active: boolean; default_days: number }[]>([]);
   const [requests, setRequests] = useState<LeaveRequestItem[]>([]);
   const [adminBalances, setAdminBalances] = useState<LeaveBalance[]>([]);
 
@@ -247,32 +247,68 @@ export default function LeavePage() {
     }
   };
 
-  // Balance adjustment
+  // Bulk balance adjustment
   const [adjustForm, setAdjustForm] = useState({
-    employee_id: '',
+    employee_ids: [] as number[],
     leave_type_id: '',
     year: new Date().getFullYear(),
     allocated_days: 0,
   });
   const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [adjustSuccess, setAdjustSuccess] = useState<string | null>(null);
+  const [employeeSearch, setEmployeeSearch] = useState('');
 
   const adjustBalance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustForm.employee_id || !adjustForm.leave_type_id) return;
+    if (adjustForm.employee_ids.length === 0 || !adjustForm.leave_type_id) return;
     setAdjustError(null);
+    setAdjustSuccess(null);
     try {
-      await apiClient.leave.adjustBalance({
-        employee_id: Number(adjustForm.employee_id),
+      const res = await apiClient.leave.bulkAdjustBalance({
+        employee_ids: adjustForm.employee_ids,
         leave_type_id: Number(adjustForm.leave_type_id),
         year: Number(adjustForm.year),
         allocated_days: Number(adjustForm.allocated_days),
       });
+      setAdjustSuccess(res?.message || 'Allocation updated');
+      setAdjustForm((prev) => ({ ...prev, employee_ids: [] }));
+      setEmployeeSearch('');
       await load();
     } catch (err: any) {
       const detail = err?.response?.data?.error || err?.message || 'Failed to adjust balance';
       setAdjustError(detail);
     }
   };
+
+  const toggleEmployee = (id: number) => {
+    setAdjustForm((prev) => ({
+      ...prev,
+      employee_ids: prev.employee_ids.includes(id)
+        ? prev.employee_ids.filter((eid) => eid !== id)
+        : [...prev.employee_ids, id],
+    }));
+  };
+
+  const selectAllFiltered = () => {
+    const q = employeeSearch.trim().toLowerCase();
+    const matching = employees
+      .filter((e) => !q || e.name.toLowerCase().includes(q) || e.employee_code.toLowerCase().includes(q))
+      .map((e) => e.id);
+    setAdjustForm((prev) => ({ ...prev, employee_ids: matching }));
+  };
+
+  const clearEmployeeSelection = () => {
+    setAdjustForm((prev) => ({ ...prev, employee_ids: [] }));
+    setEmployeeSearch('');
+  };
+
+  const filteredEmployeesForAdjust = useMemo(() => {
+    const q = employeeSearch.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (e) => e.name.toLowerCase().includes(q) || e.employee_code.toLowerCase().includes(q)
+    );
+  }, [employees, employeeSearch]);
 
   const pendingCount = requests.filter((r) => r.status === 'pending').length;
 
@@ -531,8 +567,8 @@ export default function LeavePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Adjust Allocation</CardTitle>
-            <CardDescription>Set allocated days for an employee, type and year.</CardDescription>
+            <CardTitle>Bulk Allocate</CardTitle>
+            <CardDescription>Allocate leave days to multiple employees at once.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={adjustBalance} className="space-y-4">
@@ -541,32 +577,23 @@ export default function LeavePage() {
                   {adjustError}
                 </div>
               )}
+              {adjustSuccess && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-500/10 dark:text-emerald-400">
+                  {adjustSuccess}
+                </div>
+              )}
               <div className="space-y-1.5">
-                <label className="text-sm font-medium">Employee</label>
+                <label className="text-sm font-medium">Leave type *</label>
                 <select
-                  value={adjustForm.employee_id}
-                  onChange={(e) => setAdjustForm({ ...adjustForm, employee_id: e.target.value })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                >
-                  <option value="">Select employee</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.employee_code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Leave type</label>
-                <select
+                  required
                   value={adjustForm.leave_type_id}
                   onChange={(e) => setAdjustForm({ ...adjustForm, leave_type_id: e.target.value })}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="">Select type</option>
-                  {leaveTypes.map((t) => (
+                  {activeLeaveTypes.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name}
+                      {t.name} (default: {t.default_days || 0}d)
                     </option>
                   ))}
                 </select>
@@ -592,8 +619,58 @@ export default function LeavePage() {
                   />
                 </div>
               </div>
-              <Button type="submit" disabled={actionLoading}>
-                <Check className="size-4" /> Set Allocation
+
+              {/* Employee multi-select */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">
+                    Employees *{adjustForm.employee_ids.length > 0 && ` (${adjustForm.employee_ids.length} selected)`}
+                  </label>
+                  <div className="flex gap-1">
+                    <Button type="button" variant="ghost" size="sm" className="h-6 text-xs" onClick={selectAllFiltered}>
+                      Select all
+                    </Button>
+                    {adjustForm.employee_ids.length > 0 && (
+                      <Button type="button" variant="ghost" size="sm" className="h-6 text-xs" onClick={clearEmployeeSelection}>
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={employeeSearch}
+                    onChange={(e) => setEmployeeSearch(e.target.value)}
+                    placeholder="Search employees..."
+                    className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm"
+                  />
+                </div>
+                <div className="max-h-48 overflow-y-auto rounded-md border border-input bg-background text-sm">
+                  {filteredEmployeesForAdjust.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-muted-foreground">No employees found</div>
+                  ) : (
+                    filteredEmployeesForAdjust.map((emp) => (
+                      <label
+                        key={emp.id}
+                        className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50 transition-colors"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={adjustForm.employee_ids.includes(emp.id)}
+                          onChange={() => toggleEmployee(emp.id)}
+                          className="size-3.5 rounded border-input"
+                        />
+                        <span className="font-medium">{emp.name}</span>
+                        <span className="text-xs text-muted-foreground">({emp.employee_code})</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <Button type="submit" disabled={actionLoading || adjustForm.employee_ids.length === 0 || !adjustForm.leave_type_id}>
+                <Check className="size-4" /> Allocate to {adjustForm.employee_ids.length || 0} employee(s)
               </Button>
             </form>
           </CardContent>

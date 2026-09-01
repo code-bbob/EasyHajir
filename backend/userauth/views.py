@@ -86,6 +86,13 @@ class UserRegistrationView(APIView):
 class UserLoginView(APIView):
   permission_classes = [AllowAny]
 
+  @staticmethod
+  def _resolve_is_admin(user) -> bool:
+    employee = getattr(user, 'employee', None)
+    if employee is not None:
+      return employee.role == 'admin'
+    return user.is_staff or user.is_superuser
+
   def post(self, request, format=None):
     serializer = UserLoginSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -100,8 +107,8 @@ class UserLoginView(APIView):
         'email': user.email,
         'name': user.name,
         'is_staff': user.is_staff,
-        'is_admin': user.is_admin,
-      }   
+        'is_admin': self._resolve_is_admin(user),
+      }
       return Response(
         {
           'access': token['access'],

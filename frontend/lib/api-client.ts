@@ -816,6 +816,86 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+
+    bulkAdjustBalance: (data: { employee_ids: number[]; leave_type_id: number; year: number; allocated_days: number }) =>
+      this.request<any>('/leave/api/leave/balances/bulk-adjust/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  };
+
+  // Employee self-service profile
+  employeeProfile = {
+    get: () => this.request<any>('/employee/api/profile/'),
+  };
+
+  // Employee self-service payroll endpoints
+  payroll = {
+    summary: (year?: number) => {
+      const params = new URLSearchParams();
+      if (year) params.append('year', String(year));
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/payroll/summary/${qs ? `?${qs}` : ''}`);
+    },
+
+    transactions: (options: { month?: string; page?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (options.month) params.append('month', options.month);
+      if (options.page) params.append('page', String(options.page));
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/payroll/transactions/${qs ? `?${qs}` : ''}`);
+    },
+
+    currentDue: () =>
+      this.request<any>('/employee/api/payroll/current-due/'),
+  };
+
+  // Employee self-service leave endpoints
+  myLeave = {
+    balances: (year?: number) => {
+      const params = new URLSearchParams();
+      if (year) params.append('year', String(year));
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/leave/balances/${qs ? `?${qs}` : ''}`);
+    },
+
+    requests: (options: { status?: string; page?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (options.status) params.append('status', options.status);
+      if (options.page) params.append('page', String(options.page));
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/leave/requests/${qs ? `?${qs}` : ''}`);
+    },
+
+    submitRequest: (data: {
+      leave_type_id: number;
+      start_date: string;
+      end_date?: string;
+      leave_duration?: string;
+      reason?: string;
+    }) =>
+      this.request<any>('/employee/api/leave/requests/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  };
+
+  // Employee self-service attendance endpoints
+  employeeAttendance = {
+    monthly: (month?: string) => {
+      const params = new URLSearchParams();
+      if (month) params.append('month', month);
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/attendance/monthly/${qs ? `?${qs}` : ''}`);
+    },
+
+    report: (options: { startDate?: string; endDate?: string } = {}) => {
+      const params = new URLSearchParams();
+      if (options.startDate) params.append('start_date', options.startDate);
+      if (options.endDate) params.append('end_date', options.endDate);
+      const qs = params.toString();
+      return this.request<any>(`/employee/api/attendance/report/${qs ? `?${qs}` : ''}`);
+    },
   };
 }
 

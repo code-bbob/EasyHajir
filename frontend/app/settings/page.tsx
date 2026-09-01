@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
+import { useAuth } from '@/lib/hooks/useAuth';
 import { AddDepartmentModal } from '@/components/AddDepartmentModal';
 import { DateFormatPreferences } from '@/components/DateFormatPreferences';
 import { HolidayManager } from '@/components/HolidayManager';
@@ -12,6 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Building2, CalendarDays, Settings2 } from 'lucide-react';
 
 export default function SettingsPage() {
+  const router = useRouter();
+  const { isAuthenticated, loading: authLoading, user } = useAuth();
   const [hierarchy, setHierarchy] = useState<EnterpriseHierarchyItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddDept, setShowAddDept] = useState(false);
@@ -22,8 +26,16 @@ export default function SettingsPage() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (!authLoading && !isAuthenticated) {
+      router.push('/login');
+    } else if (!authLoading && isAuthenticated && !user?.is_admin) {
+      router.push('/employee-dashboard');
+    }
+  }, [authLoading, isAuthenticated, user, router]);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.is_admin) loadData();
+  }, [isAuthenticated, user]);
 
   const loadLeaveTypes = useCallback(async () => {
     try {

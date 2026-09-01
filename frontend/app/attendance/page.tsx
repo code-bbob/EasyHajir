@@ -115,7 +115,7 @@ const applyBreakEventToSessions = (
 };
 
 function AttendanceContent() {
-  const { loading: authLoading, isAuthenticated } = useAuth();
+  const { loading: authLoading, isAuthenticated, user } = useAuth();
   const router = useRouter();
   const { dateFormat, loading: prefLoading } = useDateFormatPreference();
 
@@ -249,8 +249,10 @@ function AttendanceContent() {
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.push('/login');
+    } else if (!authLoading && isAuthenticated && !user?.is_admin) {
+      router.push('/employee-dashboard');
     }
-  }, [authLoading, isAuthenticated, router]);
+  }, [authLoading, isAuthenticated, user, router]);
 
   useEffect(() => {
     if (!isAuthenticated || showAll) return;

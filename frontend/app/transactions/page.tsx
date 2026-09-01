@@ -41,7 +41,7 @@ type TransactionPageResponse = {
 };
 
 export default function TransactionsPage() {
-  const { isAuthenticated, loading: authLoading } = useAuth();
+  const { isAuthenticated, loading: authLoading, user } = useAuth();
   const router = useRouter();
   const { selectedBranchId, selectedDepartmentId } = useFilters();
   const { dateFormat: prefDateFormat, loading: datePrefLoading } = useDateFormatPreference();
@@ -65,8 +65,10 @@ export default function TransactionsPage() {
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.push('/login');
+    } else if (!authLoading && isAuthenticated && !user?.is_admin) {
+      router.push('/employee-dashboard');
     }
-  }, [authLoading, isAuthenticated, router]);
+  }, [authLoading, isAuthenticated, user, router]);
 
   // Default range: first of the current month through today, in the
   // enterprise's preferred calendar (AD or BS). Applied during render once

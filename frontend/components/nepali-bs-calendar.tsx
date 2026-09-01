@@ -112,11 +112,7 @@ export function NepaliBSCalendar({ selectedDate, onDateSelect, variant = "light"
     setDisplayMonth({ year: today.year, month: today.month })
   }, [today.month, today.year])
 
-  const holidays = [
-    { month: bs.month, date: 1 },
-    { month: bs.month, date: 18 },
-    { month: bs.month, date: 29 },
-  ]
+  const holidays: { month: number; date: number }[] = []
 
   const navBtnClass = dark
     ? "inline-flex size-7 items-center justify-center rounded-full text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-white/[0.06] transition-colors"

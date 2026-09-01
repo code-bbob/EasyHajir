@@ -15,7 +15,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	const router = useRouter()
 	const pathname = usePathname()
 	const searchParams = useSearchParams()
-	const { isAuthenticated } = useAuth()
+	const { isAuthenticated, user } = useAuth()
 	const {
 		selectedBranchId,
 		selectedDepartmentId,
@@ -57,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		if (!isAuthenticated) return
 		if (datePrefLoading) return
+		if (!user?.is_admin) return
 
 		let cancelled = false
 
@@ -94,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		return () => {
 			cancelled = true
 		}
-	}, [isAuthenticated, selectedBranchId, selectedDepartmentId, dateFormat, datePrefLoading])
+	}, [isAuthenticated, user, selectedBranchId, selectedDepartmentId, dateFormat, datePrefLoading])
 
 	const totalEmployees = attendanceData?.stats?.total_employees ?? 0
 	const presentCount = attendanceData?.stats?.present_today ?? 0

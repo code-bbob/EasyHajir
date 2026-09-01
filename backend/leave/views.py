@@ -255,3 +255,63 @@ class AdminLeaveBalanceAdjustAPIView(APIView):
         balance.save(update_fields=['allocated_days', 'updated_at'])
 
         return Response({'balance': LeaveBalanceSerializer(balance).data})
+
+
+class AdminLeaveBalanceBulkAdjustAPIView(APIView):
+    """Bulk allocate leave days to multiple employees at once."""
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request):
+        enterprise = _resolve_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        employee_ids = request.data.get('employee_ids', [])
+        leave_type_id = request.data.get('leave_type_id')
+        year = _parse_year(request.data.get('year'), None)
+        allocated_raw = request.data.get('allocated_days')
+
+        if not isinstance(employee_ids, list) or len(employee_ids) == 0:
+            return Response({'error': 'employee_ids must be a non-empty list'}, status=400)
+
+        try:
+            allocated = float(allocated_raw)
+        except (TypeError, ValueError):
+            return Response({'error': 'allocated_days must be a number'}, status=400)
+        if allocated < 0:
+            return Response({'error': 'allocated_days cannot be negative'}, status=400)
+        if year is None:
+            return Response({'error': 'Invalid year'}, status=400)
+
+        leave_type = LeaveType.objects.filter(id=leave_type_id, enterprise=enterprise).first()
+        if leave_type is None:
+            return Response({'error': 'Leave type not found for your enterprise'}, status=404)
+
+        employees = Employee.objects.filter(id__in=employee_ids, enterprise=enterprise)
+        if not employees.exists():
+            return Response({'error': 'No matching employees found for your enterprise'}, status=404)
+
+        created = 0
+        updated = 0
+        balances = []
+        for employee in employees:
+            balance, is_new = LeaveBalance.objects.get_or_create(
+                employee=employee,
+                leave_type=leave_type,
+                year=year,
+                defaults={'enterprise': enterprise, 'allocated_days': allocated},
+            )
+            if not is_new:
+                balance.allocated_days = allocated
+                balance.save(update_fields=['allocated_days', 'updated_at'])
+                updated += 1
+            else:
+                created += 1
+            balances.append(balance)
+
+        return Response({
+            'message': f'Allocated {allocated} days of {leave_type.name} to {len(balances)} employee(s)',
+            'created': created,
+            'updated': updated,
+            'balances': LeaveBalanceSerializer(balances, many=True).data,
+        })

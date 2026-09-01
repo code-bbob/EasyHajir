@@ -18,6 +18,7 @@ from django.contrib import admin
 from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
 
 urlpatterns = [
     # Keep app-scoped API routes under /attendance/
@@ -26,6 +27,12 @@ urlpatterns = [
     path('enterprise/', include('enterprise.urls')),
     path('transaction/', include('transaction.urls')),
     path('leave/', include('leave.urls')),
+    path('employee/', include('employee.urls')),
+
+    # API schema & docs
+    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+    path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
 
     # Legacy device endpoints exposed at the project root for iClock hardware.
     path('', include('device.iclock_urls')),

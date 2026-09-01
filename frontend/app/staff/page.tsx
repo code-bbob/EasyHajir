@@ -26,7 +26,7 @@ type StaffItem = {
 };
 
 export default function StaffPage() {
-  const { isAuthenticated, loading: authLoading } = useAuth();
+  const { isAuthenticated, loading: authLoading, user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { selectedBranchId, selectedDepartmentId, clearFilters } = useFilters();
@@ -49,8 +49,21 @@ export default function StaffPage() {
   }, [authLoading, isAuthenticated, router]);
 
   useEffect(() => {
-    // Only load hierarchy here. Employee list is fetched per-page in a separate effect
     if (!isAuthenticated) return;
+    if (!user?.is_admin) {
+      // Non-admin: fetch own profile then redirect to detail page
+      let cancelled = false;
+      setLoading(true);
+      apiClient.employeeProfile.get()
+        .then((res) => {
+          if (!cancelled && res.employee?.id) {
+            router.push(`/staff/${res.employee.id}`);
+          }
+        })
+        .catch(() => {})
+        .finally(() => { if (!cancelled) setLoading(false); });
+      return () => { cancelled = true; };
+    }
     let cancelled = false;
 
     const loadHierarchy = async () => {
@@ -69,11 +82,11 @@ export default function StaffPage() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, selectedBranchId, selectedDepartmentId]);
+  }, [isAuthenticated, user, selectedBranchId, selectedDepartmentId]);
 
-  // Fetch employees for the current page (server-side pagination)
+  // Fetch employees for the current page (server-side pagination) — admin only
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !user?.is_admin) return;
     if (showAll) return; // when showing all, don't fetch per-page
 
     let cancelled = false;

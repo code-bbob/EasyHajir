@@ -137,16 +137,43 @@ class UserPasswordResetSerializer(serializers.Serializer):
 
 class UserInfoSerializer(serializers.ModelSerializer):
  
-  enterprise = serializers.IntegerField(source='employee.enterprise.id', read_only=True)
-  branch = serializers.IntegerField(source='employee.branch.id', read_only=True)
-  department = serializers.IntegerField(source='employee.department.id', read_only=True)
-  enterprise_name = serializers.CharField(source='employee.enterprise.name', read_only=True)
-  branch_name = serializers.CharField(source='employee.branch.name', read_only=True)
-  department_name = serializers.CharField(source='employee.department.name', read_only=True)
-  is_admin = serializers.BooleanField(source='employee.role', read_only=True)
+  enterprise = serializers.SerializerMethodField()
+  branch = serializers.SerializerMethodField()
+  department = serializers.SerializerMethodField()
+  enterprise_name = serializers.SerializerMethodField()
+  branch_name = serializers.SerializerMethodField()
+  department_name = serializers.SerializerMethodField()
+  is_admin = serializers.SerializerMethodField()
   class Meta:
     model = User
     fields = ['id', 'username', 'email', 'name', 'is_admin', 'enterprise', 'branch', 'department', 'enterprise_name', 'branch_name', 'department_name']
 
   def get_is_admin(self, obj):
-    return obj.employee.role == 'admin'
+    employee = getattr(obj, 'employee', None)
+    if employee is None:
+      return obj.is_staff or obj.is_superuser
+    return employee.role == 'admin'
+
+  def get_enterprise(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.enterprise.id if employee and employee.enterprise else None
+
+  def get_branch(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.branch.id if employee and employee.branch else None
+
+  def get_department(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.department.id if employee and employee.department else None
+
+  def get_enterprise_name(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.enterprise.name if employee and employee.enterprise else None
+
+  def get_branch_name(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.branch.name if employee and employee.branch else None
+
+  def get_department_name(self, obj):
+    employee = getattr(obj, 'employee', None)
+    return employee.department.name if employee and employee.department else None

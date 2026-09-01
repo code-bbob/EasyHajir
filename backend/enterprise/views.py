@@ -160,7 +160,7 @@ class ListEmployeesAPIView(APIView):
 
 class EmployeeDetailAPIView(APIView):
     """Admin endpoint to view and update employee details"""
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, employee_id):
         enterprise = _resolve_user_enterprise(request.user)
@@ -177,6 +177,18 @@ class EmployeeDetailAPIView(APIView):
                 {'error': 'Employee not found'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        # Non-admins can only view their own profile
+        user_employee = getattr(request.user, 'employee', None)
+        is_admin = (
+            user_employee.role == 'admin'
+            if user_employee is not None
+            else getattr(request.user, 'is_staff', False) or getattr(request.user, 'is_superuser', False)
+        )
+        if not is_admin and user_employee and user_employee.id != employee.id:
+            return Response({'error': 'Only Admins can perform this action.'}, status=HTTP_403_FORBIDDEN)
+        if not is_admin and not user_employee:
+            return Response({'error': 'Only Admins can perform this action.'}, status=HTTP_403_FORBIDDEN)
 
         serializer = EmployeeSerializer(employee, context={'request': request})
         return Response(serializer.data)
@@ -201,6 +213,7 @@ class EmployeeDetailAPIView(APIView):
 
         name = request.data.get('name')
         employee_code = request.data.get('employee_code')
+        phone = request.data.get('phone')
         branch_id = request.data.get('branch_id')
         department_id = request.data.get('department_id')
         arrival_time = request.data.get('arrival_time')
@@ -229,6 +242,9 @@ class EmployeeDetailAPIView(APIView):
             if duplicate:
                 return Response({'error': 'Employee code already exists in this enterprise'}, status=HTTP_400_BAD_REQUEST)
             employee.employee_code = employee_code
+
+        if phone is not None:
+            employee.phone = str(phone).strip()
 
         if branch_id is not None:
             if branch_id in ('', None, False):
@@ -303,6 +319,11 @@ class EmployeeDetailAPIView(APIView):
         enterprise = _resolve_user_enterprise(request.user)
         if enterprise is None:
             return Response({'error': 'No enterprise is mapped to this user'}, status=HTTP_403_FORBIDDEN)
+
+        user = request.user
+        user_employee = getattr(user, 'employee', None)
+        if not user.is_superuser and getattr(user_employee, 'role', None) != 'admin':
+            return Response({'error': 'Only Admins can perform this action.'}, status=HTTP_403_FORBIDDEN)
 
         try:
             employee = Employee.objects.get(id=employee_id, enterprise=enterprise)

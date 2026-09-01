@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     AdminLeaveBalanceAdjustAPIView,
+    AdminLeaveBalanceBulkAdjustAPIView,
     AdminLeaveBalanceListAPIView,
     AdminLeaveRequestListAPIView,
     LeaveRequestActionAPIView,
@@ -24,4 +25,5 @@ urlpatterns = [
 
     path('api/leave/balances/admin/', AdminLeaveBalanceListAPIView.as_view(), name='admin_leave_balances'),
     path('api/leave/balances/adjust/', AdminLeaveBalanceAdjustAPIView.as_view(), name='admin_leave_balance_adjust'),
+    path('api/leave/balances/bulk-adjust/', AdminLeaveBalanceBulkAdjustAPIView.as_view(), name='admin_leave_balance_bulk_adjust'),
 ]

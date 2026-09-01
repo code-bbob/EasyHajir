@@ -65,6 +65,8 @@ INSTALLED_APPS = [
     'attendance',
     'transaction',
     'leave',
+    'employee',
+    'drf_spectacular',
 ]
 
 MIDDLEWARE = [
@@ -165,6 +167,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 30,
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
 # CORS Configuration for Next.js frontend
@@ -213,3 +216,11 @@ ALLOWED_HOSTS = [
     "*"
 
 ]
+
+# drf-spectacular (Swagger / Redoc)
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'EziHR API',
+    'DESCRIPTION': 'HR & Attendance Management System API',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+}

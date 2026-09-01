@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
+import { useAuth } from '@/lib/hooks/useAuth';
 // import { getDateFormatPreference } from '@/hooks/use-date-format';
 import { useDateFormatPreference, getDateFormatPreference } from '@/hooks/use-date-format';
 import { getMonthToDateBounds } from '@/lib/date-utils';
@@ -152,7 +153,9 @@ function formatBreakSessionLabel(day: AttendanceDayReport, key: 'break_in' | 'br
 export default function StaffDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { user } = useAuth();
   const staffId = Number(params.id);
+  const isAdmin = !!user?.is_admin;
   const { dateFormat: prefDateFormat, loading: datePrefLoading } = useDateFormatPreference();
   const initialFormat = useMemo(() => getDateFormatPreference(), []);
   const initialBounds = useMemo(() => getMonthToDateBounds(initialFormat), [initialFormat]);
@@ -192,6 +195,7 @@ export default function StaffDetailPage() {
     departure_time: '',
     is_hourly: false,
     hourly_rate: '',
+    phone: '',
   });
   const [deleting, setDeleting] = useState(false);
 
@@ -215,6 +219,7 @@ export default function StaffDetailPage() {
   );
 
   useEffect(() => {
+    if (!isAdmin) return;
     const loadHierarchy = async () => {
       try {
         const response = await apiClient.enterprise.hierarchy();
@@ -225,7 +230,7 @@ export default function StaffDetailPage() {
     };
 
     loadHierarchy();
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!employee) return;
@@ -239,6 +244,7 @@ export default function StaffDetailPage() {
       departure_time: employee.departure_time?.slice(0, 5) || '',
       is_hourly: Boolean(employee.is_hourly),
       hourly_rate: employee.hourly_rate != null ? String(employee.hourly_rate) : '',
+      phone: employee.phone || employee.phone_number || '',
     });
   }, [employee]);
 
@@ -246,12 +252,20 @@ export default function StaffDetailPage() {
     setAttendanceLoading(true);
     setAttendanceError(null);
     try {
-      const response = await apiClient.dashboard.getMonthlySummaryDetailed({
-        startDate: start,
-        endDate: end,
-        employeeId: staffId,
-        dateFormat: format,
-      });
+      let response;
+      if (isAdmin) {
+        response = await apiClient.dashboard.getMonthlySummaryDetailed({
+          startDate: start,
+          endDate: end,
+          employeeId: staffId,
+          dateFormat: format,
+        });
+      } else {
+        response = await apiClient.employeeAttendance.report({
+          startDate: start,
+          endDate: end,
+        });
+      }
       setAttendanceReport(response as MonthlyAttendanceReport);
     } catch (err) {
       setAttendanceReport(null);
@@ -259,7 +273,7 @@ export default function StaffDetailPage() {
     } finally {
       setAttendanceLoading(false);
     }
-  }, [reportStartDate, reportEndDate, staffId, dateFormat]);
+  }, [isAdmin, reportStartDate, reportEndDate, staffId, dateFormat]);
 
   useEffect(() => {
     const loadStaffDetails = async () => {
@@ -311,12 +325,33 @@ export default function StaffDetailPage() {
       setStatementLoading(true);
       setStatementError(null);
       try {
-        const response = await apiClient.transactions.list({
-          employeeId: staffId,
-          startDate: reportStartDate,
-          endDate: reportEndDate,
-          dateFormat,
-        });
+        let response;
+        if (isAdmin) {
+          response = await apiClient.transactions.list({
+            employeeId: staffId,
+            startDate: reportStartDate,
+            endDate: reportEndDate,
+            dateFormat,
+          });
+        } else {
+          // Self-service: use payroll transactions endpoint
+          const payrollRes = await apiClient.payroll.transactions({
+            month: reportStartDate ? reportStartDate.substring(0, 7) : undefined,
+          });
+          // Adapt payroll response to statement shape
+          response = {
+            employee: payrollRes.employee,
+            summary: {
+              opening_balance: 0,
+              total_amount: payrollRes.summary?.total_earned || 0,
+              closing_balance: payrollRes.summary?.net || 0,
+              transaction_count: payrollRes.count || 0,
+              employee_count: 1,
+            },
+            transactions: payrollRes.transactions || [],
+            count: payrollRes.count || 0,
+          };
+        }
         if (!cancelled) {
           setStatement(response as TransactionStatement);
         }
@@ -337,7 +372,7 @@ export default function StaffDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [staffId, reportStartDate, reportEndDate, dateFormat, statementRefreshKey]);
+  }, [staffId, isAdmin, reportStartDate, reportEndDate, dateFormat, statementRefreshKey]);
 
   // Load leave balances and requests for this employee
   useEffect(() => {
@@ -349,10 +384,18 @@ export default function StaffDetailPage() {
       setLeaveError(null);
       try {
         const currentYear = new Date().getFullYear();
-        const [balancesRes, requestsRes] = await Promise.all([
-          apiClient.leave.adminBalances({ employeeId: staffId, year: currentYear }),
-          apiClient.leave.adminRequests({ employeeId: staffId, year: currentYear }),
-        ]);
+        let balancesRes, requestsRes;
+        if (isAdmin) {
+          [balancesRes, requestsRes] = await Promise.all([
+            apiClient.leave.adminBalances({ employeeId: staffId, year: currentYear }),
+            apiClient.leave.adminRequests({ employeeId: staffId, year: currentYear }),
+          ]);
+        } else {
+          [balancesRes, requestsRes] = await Promise.all([
+            apiClient.myLeave.balances(currentYear),
+            apiClient.myLeave.requests(),
+          ]);
+        }
         if (!cancelled) {
           setLeaveBalances(balancesRes?.balances || []);
           setLeaveRequests(requestsRes?.requests || []);
@@ -370,7 +413,7 @@ export default function StaffDetailPage() {
 
     loadLeaveData();
     return () => { cancelled = true; };
-  }, [staffId]);
+  }, [staffId, isAdmin]);
 
   const handleExportCsv = () => {
     if (!employeeDays.length) return;
@@ -457,6 +500,7 @@ export default function StaffDetailPage() {
         departure_time: editForm.departure_time,
         is_hourly: editForm.is_hourly,
         hourly_rate: editForm.hourly_rate,
+        phone: editForm.phone,
       });
 
       setEmployee(updated);
@@ -523,8 +567,6 @@ export default function StaffDetailPage() {
     );
   }
 
-  const isAdmin = employee.user?.is_superuser || employee.user?.is_admin;
-
   return (
     <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full space-y-6">
       {/* Top bar */}
@@ -538,23 +580,25 @@ export default function StaffDetailPage() {
           Back
         </Button>
         <div className="flex items-center gap-2">
-          {isAdmin && (
+          {employee.user?.is_superuser || employee.user?.is_admin ? (
             <span className="inline-flex items-center rounded-[5px] bg-ochre-soft px-2 py-0.5 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.02em] text-ochre">
               Admin
             </span>
+          ) : null}
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-[7px]"
+              onClick={() => {
+                setSaveError(null);
+                setIsEditing(true);
+              }}
+            >
+              <Pencil className="mr-1.5 h-4 w-4" />
+              Edit profile
+            </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="rounded-[7px]"
-            onClick={() => {
-              setSaveError(null);
-              setIsEditing(true);
-            }}
-          >
-            <Pencil className="mr-1.5 h-4 w-4" />
-            Edit profile
-          </Button>
         </div>
       </div>
 
@@ -570,6 +614,7 @@ export default function StaffDetailPage() {
             </h1>
             <p className="mt-2 font-mono text-xs uppercase tracking-[0.02em] text-[#7C7460]">
               {employee.employee_code} · {employee.branch?.name || 'No branch'} · {employee.department?.name || 'No department'}
+              {employee.phone ? ` · ${employee.phone}` : ''}
               {employee.email ? ` · ${employee.email}` : ''}
             </p>
           </div>
@@ -637,6 +682,10 @@ export default function StaffDetailPage() {
             <div className="space-y-2">
               <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Employee code</label>
               <Input value={editForm.employee_code} onChange={(event) => setEditForm((current) => ({ ...current, employee_code: event.target.value }))} className="border-[#A89872]" />
+            </div>
+            <div className="space-y-2">
+              <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Phone</label>
+              <Input value={editForm.phone} onChange={(event) => setEditForm((current) => ({ ...current, phone: event.target.value }))} className="border-[#A89872]" />
             </div>
             <div className="space-y-2">
               <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Branch</label>
@@ -1163,7 +1212,7 @@ export default function StaffDetailPage() {
         </TabsContent>
       </Tabs>
 
-      {transactionFormOpen && (
+      {isAdmin && transactionFormOpen && (
         <TransactionFormDialog
           isOpen
           onClose={() => setTransactionFormOpen(false)}

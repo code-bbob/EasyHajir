@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LayoutDashboard, Wallet, CalendarOff, X } from "lucide-react";
+import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users, LayoutDashboard, ArrowLeftRight, Banknote, CalendarOff, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -219,17 +219,30 @@ export function DashboardSidebar({
     { key: "attendance", label: "Attendance", Icon: ListChecks, active: isActive(pathname, "/attendance") },
     { key: "leave", label: "Leave", Icon: CalendarOff, active: isActive(pathname, "/leave") },
     { key: "staff", label: "Staff Directory", Icon: Users, active: isActive(pathname, "/staff") || isActive(pathname, "/dashboard/staff") },
-    { key: "transactions", label: "Transactions", Icon: Wallet, active: isActive(pathname, "/transactions") },
+    { key: "transactions", label: "Transactions", Icon: ArrowLeftRight, active: isActive(pathname, "/transactions") },
+    { key: "admin-payroll", label: "Payroll", Icon: Banknote, active: isActive(pathname, "/admin-payroll") },
+    { key: "payroll", label: "My Payroll", Icon: Banknote, active: isActive(pathname, "/payroll") },
+    { key: "my-attendance", label: "My Attendance", Icon: ListChecks, active: isActive(pathname, "/my-attendance") },
+    { key: "my-leave", label: "My Leave", Icon: CalendarOff, active: isActive(pathname, "/my-leave") },
   ] as const;
 
-  const navItems = ALL_NAV_ITEMS.filter((item) => item.key !== "leave" || isAdmin);
+  const navItems = (ALL_NAV_ITEMS.filter((item) => {
+    if (!isAdmin) {
+      return item.key === 'payroll' || item.key === 'my-attendance' || item.key === 'my-leave' || item.key === 'staff';
+    }
+    return item.key !== 'payroll' && item.key !== 'my-attendance' && item.key !== 'my-leave';
+  })).map((item) => item.key === 'staff' && !isAdmin ? { ...item, label: 'My Directory' as const } : item);
 
-  const onNav = (key: (typeof ALL_NAV_ITEMS)[number]["key"]) => {
+  const onNav = (key: string) => {
     if (key === "dashboard") onViewDashboard?.();
     if (key === "attendance") onViewAttendance?.();
     if (key === "leave") router.push("/leave");
     if (key === "staff") onViewStaff?.();
     if (key === "transactions") onViewTransactions?.();
+    if (key === "admin-payroll") router.push("/admin-payroll");
+    if (key === "payroll") router.push("/payroll");
+    if (key === "my-attendance") router.push("/my-attendance");
+    if (key === "my-leave") router.push("/my-leave");
     closeMobileNav();
   };
 
@@ -436,7 +449,8 @@ export function DashboardSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {/* Staff Section */}
+        {/* Staff Section — admin only */}
+        {isAdmin && (
         <SidebarGroup className={cn("px-0 mt-2", collapsed && "px-0")}>
           <button
             onClick={() => {
@@ -504,6 +518,7 @@ export function DashboardSidebar({
             </SidebarGroupContent>
           )}
         </SidebarGroup>
+        )}
       </SidebarContent>
     </Sidebar>
   );
