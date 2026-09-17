@@ -25,8 +25,9 @@ interface PayrollSummaryData {
     id: number;
     name: string;
     employee_code: string;
-    is_hourly: boolean;
+    salary_type: string;
     hourly_rate: number | null;
+    monthly_salary: number | null;
   } | null;
   current_due: number;
   monthly_summary: MonthlySummary[];
@@ -40,6 +41,7 @@ interface Transaction {
   date_bs: string | null;
   desc: string;
   daily_salary: boolean;
+  monthly_salary: boolean;
   running_balance: number | null;
 }
 
@@ -179,9 +181,14 @@ export default function PayrollPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {summaryData.employee.is_hourly && (
+          {summaryData.employee.salary_type === 'hourly' && (
             <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0 text-sm px-3 py-1">
               Hourly — Rs. {summaryData.employee.hourly_rate || 0}/hr
+            </Badge>
+          )}
+          {summaryData.employee.salary_type !== 'hourly' && summaryData.employee.monthly_salary != null && (
+            <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0 text-sm px-3 py-1">
+              {summaryData.employee.salary_type === 'daily_by_presence' ? 'By presence' : 'Monthly'} — Rs. {summaryData.employee.monthly_salary}
             </Badge>
           )}
         </div>

@@ -331,12 +331,10 @@ def rebuild_daily_attendance_summary(employee: Employee, attendance_date) -> Dai
         summary.last_event_time = events[-1].event_time
     # Ensure BS fields are populated based on the attendance_date
     try:
-        from .date_utils import ad_to_bs
+        from .date_utils import ad_to_bs, format_bs_date
 
         y, m, d = ad_to_bs(summary.attendance_date)
-        from datetime import date as _date
-
-        summary.attendance_date_bs = _date(int(y), int(m), int(d))
+        summary.attendance_date_bs = format_bs_date(y, m, d)
     except Exception:
         # ignore conversion errors; leave defaults
         pass

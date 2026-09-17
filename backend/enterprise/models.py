@@ -124,12 +124,27 @@ class Employee(models.Model):
     role = models.CharField(choices=[('admin', 'Admin'), ('employee', 'Employee')], default='employee', max_length=20)
     created_at = models.DateTimeField(auto_now_add=True)
     due = models.FloatField(null=True, blank=True)
-    is_hourly = models.BooleanField(default=False)
+    SALARY_TYPE_CHOICES = [
+        ('fixed_monthly', 'Fixed monthly'),
+        ('hourly', 'Hourly'),
+        ('daily_by_presence', 'Daily by presence'),
+    ]
+    salary_type = models.CharField(
+        max_length=20,
+        choices=SALARY_TYPE_CHOICES,
+        default='fixed_monthly',
+        help_text='Salary scheme. fixed_monthly = flat monthly amount, hourly = paid per hour on checkout, daily_by_presence = prorated monthly salary by present days.',
+    )
     hourly_rate = models.FloatField(null=True,blank=True)
     overtime_rate = models.FloatField(
         null=True,
         blank=True,
         help_text='Hourly rate paid for work on off-days/holidays. Defaults to hourly_rate when unset.',
+    )
+    monthly_salary = models.FloatField(
+        null=True,
+        blank=True,
+        help_text='Monthly salary amount for fixed_monthly or daily_by_presence modes.',
     )
 
     class Meta:

@@ -189,7 +189,7 @@ class HolidayWorkingDaysAPITests(TestCase):
     def test_employee_update_accepts_overtime_rate(self):
         response = self.client.put(
             f'/enterprise/api/employees/{self.employee.id}/',
-            {'is_hourly': True, 'hourly_rate': 100.0, 'overtime_rate': 150.0},
+            {'salary_type': 'hourly', 'hourly_rate': 100.0, 'overtime_rate': 150.0},
             format='json',
         )
         self.assertEqual(response.status_code, 200, response.content)

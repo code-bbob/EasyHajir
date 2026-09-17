@@ -99,9 +99,9 @@ class LeaveRequest(models.Model):
         related_name='requests',
     )
     start_date = models.DateField(db_index=True)
-    start_date_bs = models.DateField(blank=True, null=True)
+    start_date_bs = models.CharField(max_length=10, blank=True, null=True)
     end_date = models.DateField(db_index=True)
-    end_date_bs = models.DateField(blank=True, null=True)
+    end_date_bs = models.CharField(max_length=10, blank=True, null=True)
     leave_duration = models.CharField(max_length=8, choices=DURATION_CHOICES, default='full')
     days = models.FloatField(default=0, help_text='Working days consumed against balance.')
     reason = models.TextField(blank=True, default='')
@@ -129,12 +129,12 @@ class LeaveRequest(models.Model):
         return f'{self.employee.name} - {self.leave_type.name} {self.start_date}..{self.end_date} ({self.status})'
 
     def save(self, *args, **kwargs):
-        from datetime import date as _date
+        from attendance.date_utils import ad_to_bs, format_bs_date
 
         if self.start_date and not self.start_date_bs:
             y, m, d = ad_to_bs(self.start_date)
-            self.start_date_bs = _date(int(y), int(m), int(d))
+            self.start_date_bs = format_bs_date(y, m, d)
         if self.end_date and not self.end_date_bs:
             y, m, d = ad_to_bs(self.end_date)
-            self.end_date_bs = _date(int(y), int(m), int(d))
+            self.end_date_bs = format_bs_date(y, m, d)
         super().save(*args, **kwargs)

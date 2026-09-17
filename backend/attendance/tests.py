@@ -126,7 +126,7 @@ class AttendanceAggregationTests(TestCase):
 
     def test_manual_event_posts_selected_time_not_now(self):
         self.employee.role = 'admin'
-        self.employee.is_hourly = False
+        self.employee.salary_type = 'fixed_monthly'
         self.employee.save()
         response = self.client.post(
             '/attendance/api/attendance/manual-event/',

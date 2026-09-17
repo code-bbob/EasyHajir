@@ -265,11 +265,11 @@ export function DashboardSidebar({
               >
                 <img
                   src="/cropped.png"
-                  alt="EziHR"
+                  alt="EasyHajir"
                   className="size-9 shrink-0 rounded-[7px] object-contain"
                 />
                 <span className="font-heading text-[1.25rem] italic font-semibold text-white leading-none tracking-tight whitespace-nowrap">
-                  EziHR
+                  EasyHajir
                 </span>
               </button>
             ) : (
@@ -280,7 +280,7 @@ export function DashboardSidebar({
               >
                 <img
                   src="/cropped.png"
-                  alt="EziHR"
+                  alt="EasyHajir"
                   className="size-full object-contain"
                 />
               </button>

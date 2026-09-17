@@ -62,8 +62,8 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 @admin.register(Employee)
 class EmployeeAdmin(admin.ModelAdmin):
-	list_display = ('name', 'employee_code', 'user', 'enterprise', 'branch', 'department', 'created_at')
+	list_display = ('name', 'employee_code', 'user', 'enterprise', 'branch', 'due', 'department', 'created_at')
 	list_filter = ('role',)
 	search_fields = ('name', 'employee_code', 'user__username')
 
-	fields = ('employee_code', 'name', 'avatar', 'user', 'enterprise', 'branch', 'department', 'role')
+	fields = ('employee_code', 'name', 'avatar', 'user', 'enterprise', 'branch', 'department', 'role','due')

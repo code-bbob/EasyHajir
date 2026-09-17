@@ -500,10 +500,10 @@ class Command(BaseCommand):
         }
 
     def _compute_bs_date(self, ad_date):
-        """Convert AD date to BS and return as a date object for the BS field."""
+        """Convert AD date to BS and return as a string for the BS field."""
         try:
-            from attendance.date_utils import ad_to_bs
+            from attendance.date_utils import ad_to_bs, format_bs_date
             y, m, d = ad_to_bs(ad_date)
-            return _date(int(y), int(m), int(d))
+            return format_bs_date(y, m, d)
         except Exception:
             return None

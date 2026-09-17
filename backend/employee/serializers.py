@@ -9,6 +9,7 @@ class PayrollTransactionSerializer(serializers.Serializer):
     date_bs = serializers.SerializerMethodField()
     desc = serializers.CharField(allow_blank=True, default='')
     daily_salary = serializers.BooleanField()
+    monthly_salary = serializers.BooleanField()
     running_balance = serializers.SerializerMethodField()
 
     def get_date_ad(self, obj):
@@ -46,8 +47,9 @@ class PayrollSummarySerializer(serializers.Serializer):
             'id': emp.id,
             'name': emp.name,
             'employee_code': emp.employee_code,
-            'is_hourly': emp.is_hourly,
+            'salary_type': emp.salary_type,
             'hourly_rate': emp.hourly_rate,
+            'monthly_salary': emp.monthly_salary,
         }
 
 
@@ -56,7 +58,8 @@ class CurrentDueSerializer(serializers.Serializer):
     name = serializers.CharField()
     employee_code = serializers.CharField()
     due = serializers.FloatField()
-    is_hourly = serializers.BooleanField()
+    salary_type = serializers.CharField()
     hourly_rate = serializers.FloatField(allow_null=True)
+    monthly_salary = serializers.FloatField(allow_null=True)
     last_payment_date = serializers.DateField(allow_null=True)
     last_payment_amount = serializers.FloatField(allow_null=True)

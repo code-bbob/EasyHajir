@@ -15,6 +15,9 @@ class EmployeeTransaction(models.Model):
     # Manual transactions (salary paid, advance paid, etc.) leave this False so
     # the daily auto-post can be updated in place without touching manual ones.
     daily_salary = models.BooleanField(default=False)
+    # True for auto-posted monthly salary transactions (fixed monthly or
+    # daily-by-presence) so they can be updated in place on re-run.
+    monthly_salary = models.BooleanField(default=False)
     # Auto-posted paid-leave transactions link back to the leave request so
     # they can be reversed when the leave is cancelled.
     leave_request = models.ForeignKey(

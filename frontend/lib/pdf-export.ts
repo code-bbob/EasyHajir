@@ -144,7 +144,7 @@ export function generatePdf({
       doc.setFontSize(7);
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
-      doc.text('EziHR Attendance System', margin.left, footerY);
+      doc.text('EasyHajir Attendance System', margin.left, footerY);
       doc.text(
         `Page ${data.pageNumber}`,
         pageWidth - margin.right,
@@ -396,7 +396,7 @@ export function buildDetailedMonthlySummaryPdf(
       doc.setFontSize(7);
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
-      doc.text('EziHR Attendance System', margin.left, footerY);
+      doc.text('EasyHajir Attendance System', margin.left, footerY);
       doc.text(
         `Page ${drawData.pageNumber}`,
         pageWidth - margin.right,

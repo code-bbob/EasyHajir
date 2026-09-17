@@ -10,6 +10,7 @@ from attendance.services import record_device_event
 from enterprise.models import Employee, Enterprise, Branch, Department
 
 from .models import EmployeeTransaction
+from .services import post_monthly_absence_salary, working_days_in_month
 
 
 class EmployeeTransactionPostingTests(TestCase):
@@ -19,7 +20,6 @@ class EmployeeTransactionPostingTests(TestCase):
         self.branch = Branch.objects.create(enterprise=self.enterprise, name='Main')
         self.department = Department.objects.create(
             enterprise=self.enterprise,
-            branch=self.branch,
             name='Engineering',
         )
         self.user = get_user_model().objects.create_user(
@@ -36,7 +36,7 @@ class EmployeeTransactionPostingTests(TestCase):
             enterprise=self.enterprise,
             branch=self.branch,
             department=self.department,
-            is_hourly=True,
+            salary_type='hourly',
             hourly_rate=100.0,
             role='admin',
             due=0,
@@ -95,7 +95,7 @@ class EmployeeTransactionPostingTests(TestCase):
         self.assertEqual(txn.amount, 700.0)
 
     def test_non_hourly_employee_gets_no_transaction(self):
-        self.employee.is_hourly = False
+        self.employee.salary_type = 'fixed_monthly'
         self.employee.save()
         base = self._base_time()
         record_device_event(self.employee, AttendanceEvent.CHECK_IN, base)
@@ -246,7 +246,6 @@ class EmployeeTransactionListAPITests(TestCase):
         self.branch = Branch.objects.create(enterprise=self.enterprise, name='Main')
         self.department = Department.objects.create(
             enterprise=self.enterprise,
-            branch=self.branch,
             name='Engineering',
         )
         self.user = get_user_model().objects.create_user(
@@ -263,7 +262,7 @@ class EmployeeTransactionListAPITests(TestCase):
             enterprise=self.enterprise,
             branch=self.branch,
             department=self.department,
-            is_hourly=True,
+            salary_type='hourly',
             hourly_rate=100.0,
             role='admin',
             due=0,
@@ -357,7 +356,7 @@ class EmployeeTransactionListAPITests(TestCase):
             enterprise=self.enterprise,
             branch=self.branch,
             department=self.department,
-            is_hourly=True,
+            salary_type='hourly',
             hourly_rate=50.0,
         )
         self._make_txn(date(2026, 5, 4), 200.0, employee=other)
@@ -538,3 +537,270 @@ class EmployeeTransactionListAPITests(TestCase):
 
         response = self.client.delete(f'/transaction/api/transactions/{other_txn.id}/')
         self.assertEqual(response.status_code, 404)
+
+
+class MonthlySalaryPostingTests(TestCase):
+    """Tests for the monthly absence-deduction salary posting."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.enterprise = Enterprise.objects.create(name='Posting Enterprise')
+        self.branch = Branch.objects.create(enterprise=self.enterprise, name='Main')
+        self.department = Department.objects.create(
+            enterprise=self.enterprise,
+            name='Engineering',
+        )
+        self.admin = get_user_model().objects.create_user(
+            username='posting-admin',
+            password='pass12345',
+            email='postadmin@example.com',
+            name='Post Admin',
+            is_staff=True,
+        )
+        self.employee = Employee.objects.create(
+            employee_code='P800',
+            name='Payroll Person',
+            user=self.admin,
+            enterprise=self.enterprise,
+            branch=self.branch,
+            department=self.department,
+            salary_type='fixed_monthly',
+            monthly_salary=30000.0,
+            role='admin',
+            due=0,
+        )
+        self.admin.employee = self.employee
+        self.admin.save()
+        self.client.force_authenticate(user=self.admin)
+        self.year, self.month = 2026, 5
+        self.working = working_days_in_month(self.employee, self.year, self.month)
+        self.assertTrue(self.working)
+
+    def _make_present(self, day: date):
+        from attendance.models import DailyAttendance
+
+        DailyAttendance.objects.update_or_create(
+            employee=self.employee,
+            attendance_date=day,
+            defaults={
+                'first_check_in': timezone.make_aware(datetime.combine(day, datetime.min.time()), timezone.get_current_timezone()),
+                'last_check_out': timezone.make_aware(datetime.combine(day, datetime.min.time().replace(hour=18)), timezone.get_current_timezone()),
+                'present': True,
+            },
+        )
+
+    def test_no_absence_posts_salary_only(self):
+        """All working days present → salary posted, no deduction."""
+        for day in self.working:
+            self._make_present(day)
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        self.assertEqual(result['absent_days'], 0)
+        self.assertEqual(result['salary_amount'], 30000.0)
+        self.assertEqual(result['deduction_amount'], 0.0)
+        txns = EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True)
+        self.assertEqual(txns.count(), 1)
+        salary_txn = txns.get(amount=30000.0)
+        self.assertIn('Monthly salary', salary_txn.desc)
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.due, 30000.0)
+
+    def test_absence_posts_salary_and_deduction(self):
+        """Some days absent → salary posted + deduction posted."""
+        present_day = self.working[0]
+        self._make_present(present_day)
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        working_count = len(self.working)
+        absent_count = working_count - 1
+        per_day = round(30000.0 / working_count, 2)
+        expected_deduction = round(absent_count * per_day, 2)
+
+        self.assertEqual(result['absent_days'], absent_count)
+        self.assertEqual(result['salary_amount'], 30000.0)
+        self.assertEqual(result['deduction_amount'], -expected_deduction)
+
+        txns = EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True)
+        self.assertEqual(txns.count(), 2)
+        self.assertTrue(txns.filter(amount=30000.0).exists())
+        self.assertTrue(txns.filter(amount=-expected_deduction).exists())
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.due, round(30000.0 - expected_deduction, 2))
+
+    def test_paid_full_leave_counts_as_present(self):
+        """Approved full-day paid leave → not counted as absent."""
+        from leave.models import LeaveRequest, LeaveType
+
+        leave_type = LeaveType.objects.create(
+            enterprise=self.enterprise, name='Casual', code='CL', is_paid=True,
+        )
+        # Mark 2 days as present, leave 1 day with approved paid leave
+        self._make_present(self.working[0])
+        self._make_present(self.working[1])
+        LeaveRequest.objects.create(
+            enterprise=self.enterprise,
+            employee=self.employee,
+            leave_type=leave_type,
+            start_date=self.working[2],
+            end_date=self.working[2],
+            leave_duration='full',
+            status='approved',
+            days=1,
+        )
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        working_count = len(self.working)
+        absent_count = working_count - 3  # 2 present + 1 paid leave
+        self.assertEqual(result['absent_days'], absent_count)
+
+    def test_unpaid_leave_counts_as_absent(self):
+        """Approved full-day UNPAID leave → counted as absent."""
+        from leave.models import LeaveRequest, LeaveType
+
+        leave_type = LeaveType.objects.create(
+            enterprise=self.enterprise, name='Unpaid', code='UP', is_paid=False,
+        )
+        self._make_present(self.working[0])
+        LeaveRequest.objects.create(
+            enterprise=self.enterprise,
+            employee=self.employee,
+            leave_type=leave_type,
+            start_date=self.working[1],
+            end_date=self.working[1],
+            leave_duration='full',
+            status='approved',
+            days=1,
+        )
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        working_count = len(self.working)
+        absent_count = working_count - 1  # 1 present, unpaid leave NOT counted as present
+        self.assertEqual(result['absent_days'], absent_count)
+
+    def test_half_day_leave_counts_as_absent(self):
+        """Half-day approved paid leave → NOT counted as present (only full-day counts)."""
+        from leave.models import LeaveRequest, LeaveType
+
+        leave_type = LeaveType.objects.create(
+            enterprise=self.enterprise, name='Casual', code='CL', is_paid=True,
+        )
+        self._make_present(self.working[0])
+        LeaveRequest.objects.create(
+            enterprise=self.enterprise,
+            employee=self.employee,
+            leave_type=leave_type,
+            start_date=self.working[1],
+            end_date=self.working[1],
+            leave_duration='half',
+            status='approved',
+            days=0.5,
+        )
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        working_count = len(self.working)
+        absent_count = working_count - 1  # only the one present day counts
+        self.assertEqual(result['absent_days'], absent_count)
+
+    def test_hourly_employee_skipped(self):
+        """Hourly employees get no monthly absence posting."""
+        self.employee.salary_type = 'hourly'
+        self.employee.hourly_rate = 100.0
+        self.employee.monthly_salary = None
+        self.employee.save()
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        self.assertEqual(result['salary_amount'], 0.0)
+        self.assertFalse(EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).exists())
+
+    def test_rerun_replaces_previous(self):
+        """Re-running replaces the previous salary+deduction pair."""
+        self._make_present(self.working[0])
+        post_monthly_absence_salary(self.employee, self.year, self.month)
+        self.assertEqual(EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).count(), 2)
+
+        # Add more presence
+        self._make_present(self.working[1])
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+
+        txns = EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True)
+        self.assertEqual(txns.count(), 2)
+        self.assertTrue(result['replaced'])
+        working_count = len(self.working)
+        absent_count = working_count - 2
+        per_day = round(30000.0 / working_count, 2)
+        expected_net = round(30000.0 - absent_count * per_day, 2)
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.due, expected_net)
+
+    def test_no_monthly_salary_is_noop(self):
+        """Employee with no monthly_salary → no posting."""
+        self.employee.monthly_salary = None
+        self.employee.save()
+
+        result = post_monthly_absence_salary(self.employee, self.year, self.month)
+        self.assertEqual(result['salary_amount'], 0.0)
+        self.assertFalse(EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).exists())
+
+    def test_post_monthly_endpoint(self):
+        """Endpoint accepts year+month and processes employees."""
+        response = self.client.post(
+            '/transaction/api/salary/post-monthly/',
+            {'year': self.year, 'month': self.month},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['processed_employees'], 1)
+        self.assertIn('total_deduction', response.json())
+
+    def test_post_monthly_endpoint_missing_params(self):
+        response = self.client.post('/transaction/api/salary/post-monthly/', {'month': self.month}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_post_monthly_endpoint_invalid_month(self):
+        response = self.client.post(
+            '/transaction/api/salary/post-monthly/',
+            {'year': self.year, 'month': 13},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_post_monthly_endpoint_accepts_bs_date_format(self):
+        response = self.client.post(
+            '/transaction/api/salary/post-monthly/',
+            {'year': self.year, 'month': self.month, 'date_format': 'bs'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['date_format'], 'bs')
+
+    def test_management_command_posts_and_dry_run_does_not(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command(
+            'post_monthly_salary',
+            enterprise=self.enterprise.id,
+            year=self.year,
+            month=self.month,
+            stdout=out,
+        )
+        self.assertTrue(EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).exists())
+
+        # Dry run should not write.
+        EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).delete()
+        call_command(
+            'post_monthly_salary',
+            enterprise=self.enterprise.id,
+            year=self.year,
+            month=self.month,
+            dry_run=True,
+            stdout=out,
+        )
+        self.assertFalse(EmployeeTransaction.objects.filter(employee=self.employee, monthly_salary=True).exists())

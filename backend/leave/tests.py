@@ -405,9 +405,9 @@ class PaidLeaveTransactionTests(LeaveBase):
     def setUp(self):
         super().setUp()
         # Hourly employee, 9:00-18:00 shift default -> daily rate = 9h x 100 = 900.
-        self.employee.is_hourly = True
+        self.employee.salary_type = 'hourly'
         self.employee.hourly_rate = 100
-        self.employee.save(update_fields=['is_hourly', 'hourly_rate'])
+        self.employee.save(update_fields=['salary_type', 'hourly_rate'])
         self.leave_type.is_paid = True
         self.leave_type.save(update_fields=['is_paid'])
 
@@ -467,8 +467,8 @@ class PaidLeaveTransactionTests(LeaveBase):
     def test_non_hourly_paid_leave_posts_no_transaction(self):
         from transaction.models import EmployeeTransaction
 
-        self.employee.is_hourly = False
-        self.employee.save(update_fields=['is_hourly'])
+        self.employee.salary_type = 'fixed_monthly'
+        self.employee.save(update_fields=['salary_type'])
         mon = date(2026, 8, 3)
         response = self._submit(start_date=str(mon))
         req_id = response.json()['request']['id']

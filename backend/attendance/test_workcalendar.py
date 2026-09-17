@@ -21,7 +21,6 @@ class WorkCalendarTests(TestCase):
         self.branch = Branch.objects.create(enterprise=self.enterprise, name='Main')
         self.department = Department.objects.create(
             enterprise=self.enterprise,
-            branch=self.branch,
             name='Engineering',
         )
         self.employee = Employee.objects.create(

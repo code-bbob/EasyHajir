@@ -563,6 +563,11 @@ class ApiClient {
       this.request<any>(`/transaction/api/transactions/${id}/`, {
         method: 'DELETE',
       }),
+    postMonthlySalary: (data: { year: number; month: number; date_format?: string; employee_id?: number }) =>
+      this.request<any>('/transaction/api/salary/post-monthly/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   };
 
   // Device endpoints

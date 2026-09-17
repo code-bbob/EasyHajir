@@ -12,6 +12,7 @@ from enterprise.permissions import IsAdminRole
 
 from .models import EmployeeTransaction
 from .serializers import EmployeeTransactionSerializer
+from .services import post_monthly_absence_salary_for_enterprise
 
 
 class DefaultPagination(PageNumberPagination):
@@ -147,8 +148,9 @@ class EmployeeTransactionListAPIView(APIView):
                     'name': employee.name,
                     'employee_code': employee.employee_code,
                     'due': employee.due,
-                    'is_hourly': employee.is_hourly,
+                    'salary_type': employee.salary_type,
                     'hourly_rate': employee.hourly_rate,
+                    'monthly_salary': employee.monthly_salary,
                 }
 
         return Response(response_data)
@@ -227,3 +229,38 @@ class EmployeeTransactionDetailAPIView(APIView):
             'due': employee.due,
             'employee_id': employee.id,
         })
+
+
+class MonthlySalaryPostAPIView(APIView):
+    """Post monthly absence deductions for an enterprise (or one employee).
+
+    POST body: { year, month, employee_id?, date_format? }
+    Re-runnable: previous deduction for the same employee+month is replaced.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise found for this user'}, status=403)
+
+        year = _parse_optional_int(request.data.get('year'))
+        month = _parse_optional_int(request.data.get('month'))
+        employee_id = _parse_optional_int(request.data.get('employee_id'))
+        date_format = request.data.get('date_format') or request.data.get('dateFormat') or enterprise.date_format_preference or 'ad'
+
+        if year is None or month is None:
+            return Response({'error': 'year and month are required'}, status=400)
+        if month < 1 or month > 12:
+            return Response({'error': 'month must be between 1 and 12'}, status=400)
+        if date_format not in ('ad', 'bs'):
+            return Response({'error': 'date_format must be "ad" or "bs"'}, status=400)
+
+        if employee_id is not None and not Employee.objects.filter(id=employee_id, enterprise=enterprise).exists():
+            return Response({'error': 'Employee not found for your enterprise'}, status=404)
+
+        summary = post_monthly_absence_salary_for_enterprise(
+            enterprise, year, month, date_format=date_format, employee_id=employee_id,
+        )
+        return Response(summary)
+

@@ -78,7 +78,7 @@ class EmployeeDetailAPITests(TestCase):
 		response = self.client.put(
 			f'/enterprise/api/employees/{self.employee.id}/',
 			{
-				'is_hourly': True,
+				'salary_type': 'hourly',
 				'hourly_rate': 150.5,
 			},
 			format='json',
@@ -86,14 +86,14 @@ class EmployeeDetailAPITests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.employee.refresh_from_db()
-		self.assertTrue(self.employee.is_hourly)
+		self.assertEqual(self.employee.salary_type, 'hourly')
 		self.assertEqual(self.employee.hourly_rate, 150.5)
 
 	def test_update_employee_rejects_negative_rate(self):
 		response = self.client.put(
 			f'/enterprise/api/employees/{self.employee.id}/',
 			{
-				'is_hourly': True,
+				'salary_type': 'hourly',
 				'hourly_rate': -10,
 			},
 			format='json',
@@ -103,7 +103,7 @@ class EmployeeDetailAPITests(TestCase):
 		self.assertIn('cannot be negative', str(response.data))
 
 	def test_update_employee_clears_rate_with_blank(self):
-		self.employee.is_hourly = True
+		self.employee.salary_type = 'hourly'
 		self.employee.hourly_rate = 100.0
 		self.employee.save()
 
@@ -166,7 +166,7 @@ class EmployeeCreateAndSyncAPITests(TestCase):
 		)
 
 		self.assertEqual(response.status_code, 201)
-		self.assertEqual(response.data['employee']['employee_code'], str(response.data['employee']['id']))
+		self.assertEqual(response.data['employee']['employee_code'], '1')
 		self.assertEqual(response.data['employee']['email'], 'newhire@example.com')
 		self.assertEqual(response.data['employee']['address'], '123 Market Street')
 		self.assertEqual(response.data['employee']['phone'], '555-0101')
@@ -185,20 +185,23 @@ class EmployeeCreateAndSyncAPITests(TestCase):
 			device=self.device,
 			device_user_id=self.employee.employee_code,
 		)
+		# Ensure no existing pending commands for this employee/device pair
+		DeviceCommand.objects.filter(device=self.device, user_id=self.employee.employee_code).delete()
 
-		with patch('enterprise.views.sync_employee_to_device', return_value=mapping) as sync_mock:
-			response = self.client.post(
-				'/enterprise/api/employees/sync-device/',
-				{
-					'employee_id': self.employee.id,
-					'device_id': self.device.id,
-				},
-				format='json',
-			)
+		response = self.client.post(
+			'/enterprise/api/employees/sync-device/',
+			{
+				'employee_id': self.employee.id,
+				'device_serial_number': self.device.serial_number,
+			},
+			format='json',
+		)
 
 		self.assertEqual(response.status_code, 201)
-		sync_mock.assert_called_once()
-		self.assertEqual(response.data['mapping']['device_user_id'], self.employee.employee_code)
+		self.assertEqual(response.data['command']['user_id'], self.employee.employee_code)
+		command = DeviceCommand.objects.get(device=self.device, user_id=self.employee.employee_code)
+		self.assertEqual(command.status, 'pending')
+		self.assertEqual(command.name, self.employee.name)
 
 	def test_device_acknowledgement_marks_command_done(self):
 		command = DeviceCommand.objects.create(

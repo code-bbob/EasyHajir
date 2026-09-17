@@ -34,7 +34,7 @@ interface UserData {
   } | null;
 }
 
-export function Navbar({ title = 'EziHR', subtitle, infoItems = [] }: NavbarProps) {
+export function Navbar({ title = 'EasyHajir', subtitle, infoItems = [] }: NavbarProps) {
   const { user, logout } = useAuth();
   const router = useRouter();
   const { toggle: toggleRightSidebar, isOpen: isRightOpen } = useRightSidebar();

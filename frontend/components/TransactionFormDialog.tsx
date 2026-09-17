@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 interface TransactionFormDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess?: (result?: { employee?: { id?: number; name?: string; employee_code?: string; due?: number | null } }) => void;
   employees: { id: number; name: string; employee_code: string }[];
   dateFormat: 'ad' | 'bs';
   defaultEmployeeId?: number | null;
@@ -61,14 +61,14 @@ export function TransactionFormDialog({
         throw new Error('Date is required');
       }
       const signedAmount = type === 'payment' ? -amountNum : amountNum;
-      await apiClient.transactions.create({
+      const created = await apiClient.transactions.create({
         employee_id: employeeIdNum,
         amount: signedAmount,
         date: date.trim(),
         date_format: dateFormat,
         desc: description.trim() || (type === 'payment' ? 'Payment' : 'Earning'),
       });
-      onSuccess();
+      onSuccess?.(created);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to post transaction');

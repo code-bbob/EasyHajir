@@ -221,6 +221,8 @@ class EmployeeDetailAPIView(APIView):
         is_hourly = request.data.get('is_hourly')
         hourly_rate = request.data.get('hourly_rate')
         overtime_rate = request.data.get('overtime_rate')
+        salary_type = request.data.get('salary_type')
+        monthly_salary = request.data.get('monthly_salary')
 
         branch = employee.branch
         department = employee.department
@@ -263,10 +265,22 @@ class EmployeeDetailAPIView(APIView):
                     return Response({'error': 'Department not found for your enterprise'}, status=HTTP_404_NOT_FOUND)
 
         if is_hourly is not None:
+            # Backward-compatible: accept the old is_hourly boolean, mapping it
+            # onto the new salary_type field.
             if isinstance(is_hourly, str):
-                employee.is_hourly = is_hourly.lower() in ('1', 'true', 'yes', 'on')
+                is_hourly_val = is_hourly.lower() in ('1', 'true', 'yes', 'on')
             else:
-                employee.is_hourly = bool(is_hourly)
+                is_hourly_val = bool(is_hourly)
+            if is_hourly_val:
+                employee.salary_type = 'hourly'
+            elif employee.salary_type == 'hourly':
+                employee.salary_type = 'fixed_monthly'
+
+        if salary_type is not None:
+            valid_types = {'fixed_monthly', 'hourly', 'daily_by_presence'}
+            if salary_type not in valid_types:
+                return Response({'error': "Invalid salary_type. Must be 'fixed_monthly', 'hourly', or 'daily_by_presence'"}, status=HTTP_400_BAD_REQUEST)
+            employee.salary_type = salary_type
 
         if hourly_rate is not None:
             if hourly_rate in ('', None, False):
@@ -291,6 +305,18 @@ class EmployeeDetailAPIView(APIView):
                 if parsed_rate < 0:
                     return Response({'error': 'overtime_rate cannot be negative'}, status=HTTP_400_BAD_REQUEST)
                 employee.overtime_rate = parsed_rate
+
+        if monthly_salary is not None:
+            if monthly_salary in ('', None, False):
+                employee.monthly_salary = None
+            else:
+                try:
+                    parsed_monthly = float(monthly_salary)
+                except (TypeError, ValueError):
+                    return Response({'error': 'Invalid monthly_salary. Expected a number'}, status=HTTP_400_BAD_REQUEST)
+                if parsed_monthly < 0:
+                    return Response({'error': 'monthly_salary cannot be negative'}, status=HTTP_400_BAD_REQUEST)
+                employee.monthly_salary = parsed_monthly
 
         if arrival_time is not None:
             if arrival_time in ('', None, False):

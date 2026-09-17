@@ -24,9 +24,10 @@ interface FormState {
   branch_id: string;
   department_id: string;
   device_id: string;
-  is_hourly: string;
+  salary_type: string;
   hourly_rate: string;
   overtime_rate: string;
+  monthly_salary: string;
 }
 
 interface BiometricDeviceOption {
@@ -52,9 +53,10 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
     branch_id: '',
     department_id: '',
     device_id: '',
-    is_hourly: 'false',
+    salary_type: 'fixed_monthly',
     hourly_rate: '',
     overtime_rate: '',
+    monthly_salary: '',
   });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -119,10 +121,13 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
       if (formData.arrival_time) payload.append('arrival_time', formData.arrival_time);
       if (formData.departure_time) payload.append('departure_time', formData.departure_time);
       if (formData.department_id) payload.append('department_id', formData.department_id);
-      payload.append('is_hourly', formData.is_hourly);
-      if (formData.is_hourly === 'true' && formData.hourly_rate) {
+      payload.append('salary_type', formData.salary_type);
+      if (formData.salary_type === 'hourly' && formData.hourly_rate) {
         payload.append('hourly_rate', formData.hourly_rate);
         if (formData.overtime_rate) payload.append('overtime_rate', formData.overtime_rate);
+      }
+      if (formData.salary_type !== 'hourly' && formData.monthly_salary) {
+        payload.append('monthly_salary', formData.monthly_salary);
       }
       if (avatarFile) payload.append('avatar', avatarFile);
 
@@ -151,9 +156,10 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
         branch_id: '',
         department_id: '',
         device_id: '',
-        is_hourly: 'false',
+        salary_type: 'fixed_monthly',
         hourly_rate: '',
         overtime_rate: '',
+        monthly_salary: '',
       });
       setAvatarFile(null);
       onSuccess();
@@ -273,26 +279,29 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
             <CardHeader>
               <CardTitle className="text-base">Pay Rate</CardTitle>
               <CardDescription>
-                Hourly employees are paid their hourly rate; off-days and holidays are paid at the overtime rate.
+                Choose a salary type and configure the relevant rate.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={formData.is_hourly === 'true'}
-                    onChange={(e) => setFormData((current) => ({
-                      ...current,
-                      is_hourly: e.target.checked ? 'true' : 'false',
-                      ...(e.target.checked ? {} : { hourly_rate: '', overtime_rate: '' }),
-                    }))}
-                    className="size-4"
-                  />
-                  This employee is paid by the hour
-                </label>
+              <div>
+                <label className="text-sm font-medium">Salary Type</label>
+                <select
+                  value={formData.salary_type}
+                  onChange={(e) => setFormData((current) => ({
+                    ...current,
+                    salary_type: e.target.value,
+                    ...(e.target.value === 'hourly'
+                      ? { monthly_salary: '' }
+                      : { hourly_rate: '', overtime_rate: '' }),
+                  }))}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="fixed_monthly">Fixed monthly</option>
+                  <option value="hourly">Hourly</option>
+                  <option value="daily_by_presence">Daily by presence</option>
+                </select>
               </div>
-              {formData.is_hourly === 'true' && (
+              {formData.salary_type === 'hourly' && (
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-sm font-medium">Hourly Rate *</label>
@@ -317,6 +326,25 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: AddEmployeeModa
                       placeholder="Defaults to hourly rate"
                     />
                   </div>
+                </div>
+              )}
+              {formData.salary_type !== 'hourly' && (
+                <div>
+                  <label className="text-sm font-medium">Monthly Salary *</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.monthly_salary}
+                    onChange={(e) => setFormData({ ...formData, monthly_salary: e.target.value })}
+                    placeholder="e.g. 30000"
+                    required
+                  />
+                  {formData.salary_type === 'daily_by_presence' && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Paid based on working days in the month.
+                    </p>
+                  )}
                 </div>
               )}
             </CardContent>

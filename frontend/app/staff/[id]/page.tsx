@@ -12,12 +12,18 @@ import { apiClient, type EnterpriseHierarchyItem } from '@/lib/api-client';
 import { useAuth } from '@/lib/hooks/useAuth';
 // import { getDateFormatPreference } from '@/hooks/use-date-format';
 import { useDateFormatPreference, getDateFormatPreference } from '@/hooks/use-date-format';
-import { getMonthToDateBounds } from '@/lib/date-utils';
+import { getMonthToDateBounds, adToBS } from '@/lib/date-utils';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { TransactionFormDialog } from '@/components/TransactionFormDialog';
 import { buildCsv, downloadCsv } from '@/lib/report-export';
 import { buildStaffAttendancePdf } from '@/lib/pdf-export';
 import { cn, formatCurrency } from '@/lib/utils';
+
+const BS_MONTHS = [
+  'Baishakh', 'Jestha', 'Ashadh', 'Shrawan',
+  'Bhadra', 'Ashwin', 'Kartik', 'Mangsir',
+  'Poush', 'Magh', 'Falgun', 'Chaitra',
+];
 
 interface EmployeeDetail {
   id: number;
@@ -43,8 +49,10 @@ interface EmployeeDetail {
   };
   arrival_time?: string;
   departure_time?: string;
-  is_hourly?: boolean;
+  salary_type?: string;
   hourly_rate?: number | null;
+  overtime_rate?: number | null;
+  monthly_salary?: number | null;
   due?: number | null;
   user?: {
     is_superuser?: boolean;
@@ -96,8 +104,9 @@ interface TransactionStatement {
     name: string;
     employee_code: string;
     due?: number | null;
-    is_hourly?: boolean;
+    salary_type?: string;
     hourly_rate?: number | null;
+    monthly_salary?: number | null;
   } | null;
   start_date?: string | null;
   end_date?: string | null;
@@ -193,11 +202,22 @@ export default function StaffDetailPage() {
     departmentId: '',
     arrival_time: '',
     departure_time: '',
-    is_hourly: false,
+    salary_type: 'fixed_monthly',
     hourly_rate: '',
+    overtime_rate: '',
+    monthly_salary: '',
     phone: '',
   });
   const [deleting, setDeleting] = useState(false);
+  const [salaryPostDialogOpen, setSalaryPostDialogOpen] = useState(false);
+  const [postingMonthly, setPostingMonthly] = useState(false);
+  const [postResult, setPostResult] = useState<string | null>(null);
+  const [postError, setPostError] = useState<string | null>(null);
+  const [postDateFormat, setPostDateFormat] = useState<'ad' | 'bs'>(initialFormat);
+  const salaryNow = new Date();
+  const salaryTodayBS = adToBS(salaryNow);
+  const [postYear, setPostYear] = useState<number>(initialFormat === 'bs' ? salaryTodayBS.year : salaryNow.getFullYear());
+  const [postMonth, setPostMonth] = useState<string>(String(initialFormat === 'bs' ? salaryTodayBS.month : salaryNow.getMonth() + 1));
 
   const employeeDays = attendanceReport?.rows?.[0]?.days || [];
   const visibleEmployeeDays = showWorkingOnly
@@ -242,8 +262,10 @@ export default function StaffDetailPage() {
       departmentId: employee.department?.id ? String(employee.department.id) : '',
       arrival_time: employee.arrival_time?.slice(0, 5) || '',
       departure_time: employee.departure_time?.slice(0, 5) || '',
-      is_hourly: Boolean(employee.is_hourly),
+      salary_type: employee.salary_type || 'fixed_monthly',
       hourly_rate: employee.hourly_rate != null ? String(employee.hourly_rate) : '',
+      overtime_rate: employee.overtime_rate != null ? String(employee.overtime_rate) : '',
+      monthly_salary: employee.monthly_salary != null ? String(employee.monthly_salary) : '',
       phone: employee.phone || employee.phone_number || '',
     });
   }, [employee]);
@@ -498,8 +520,10 @@ export default function StaffDetailPage() {
         department_id: editForm.departmentId || '',
         arrival_time: editForm.arrival_time,
         departure_time: editForm.departure_time,
-        is_hourly: editForm.is_hourly,
+        salary_type: editForm.salary_type,
         hourly_rate: editForm.hourly_rate,
+        overtime_rate: editForm.overtime_rate,
+        monthly_salary: editForm.monthly_salary,
         phone: editForm.phone,
       });
 
@@ -523,6 +547,51 @@ export default function StaffDetailPage() {
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to delete employee');
       setDeleting(false);
+    }
+  };
+
+  const setPostPeriodByFormat = (fmt: 'ad' | 'bs') => {
+    setPostDateFormat(fmt);
+    if (fmt === 'bs') {
+      const today = adToBS(new Date());
+      setPostYear(today.year);
+      setPostMonth(String(today.month));
+    } else {
+      const now = new Date();
+      setPostYear(now.getFullYear());
+      setPostMonth(String(now.getMonth() + 1));
+    }
+  };
+
+  const handlePostMonthlySalary = async () => {
+    setPostingMonthly(true);
+    setPostResult(null);
+    setPostError(null);
+    try {
+      const res = await apiClient.transactions.postMonthlySalary({
+        year: postYear,
+        month: Number(postMonth),
+        date_format: postDateFormat,
+        employee_id: staffId,
+      });
+      const r = res?.results?.[0];
+      if (!r || res?.processed_employees === 0) {
+        setPostError('No eligible salary to post for this employee (hourly employees and employees without a monthly salary are skipped).');
+      } else {
+        const deduction = Math.abs(Number(r.deduction_amount) || 0);
+        setPostResult(
+          deduction > 0
+            ? `Posted salary of ${formatCurrency(r.salary_amount)} for ${r.employee_name} — ${r.absent_days} absent day${r.absent_days === 1 ? '' : 's'} × ${formatCurrency(r.per_day_rate)}/day = ${formatCurrency(deduction)} deducted.`
+            : `Posted salary of ${formatCurrency(r.salary_amount)} for ${r.employee_name} — full attendance (no deductions).`
+        );
+      }
+      setStatementRefreshKey((key) => key + 1);
+      const empData = await apiClient.employees.detail(staffId);
+      setEmployee(empData);
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : 'Failed to post monthly salary');
+    } finally {
+      setPostingMonthly(false);
     }
   };
 
@@ -586,18 +655,37 @@ export default function StaffDetailPage() {
             </span>
           ) : null}
           {isAdmin && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-[7px]"
-              onClick={() => {
-                setSaveError(null);
-                setIsEditing(true);
-              }}
-            >
-              <Pencil className="mr-1.5 h-4 w-4" />
-              Edit profile
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 rounded-[7px]"
+                onClick={() => {
+                  setPostResult(null);
+                  setPostError(null);
+                  setPostDateFormat(dateFormat);
+                  setPostPeriodByFormat(dateFormat);
+                  setSalaryPostDialogOpen(true);
+                }}
+                disabled={employee.salary_type === 'hourly'}
+                title={employee.salary_type === 'hourly' ? 'Hourly employees are paid automatically on checkout' : 'Post monthly salary + absence deductions for this employee'}
+              >
+                <CalendarDays className="size-4" />
+                Post Salary
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-[7px]"
+                onClick={() => {
+                  setSaveError(null);
+                  setIsEditing(true);
+                }}
+              >
+                <Pencil className="mr-1.5 h-4 w-4" />
+                Edit profile
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -626,7 +714,7 @@ export default function StaffDetailPage() {
         <Ticket
           label="Working Hours"
           value={`${(employee.arrival_time?.slice(0, 5) || '09:00')} – ${(employee.departure_time?.slice(0, 5) || '18:00')}`}
-          meta={employee.is_hourly ? 'Hourly shift' : 'Scheduled shift'}
+          meta={employee.salary_type === 'hourly' ? 'Hourly shift' : 'Scheduled shift'}
           foot="Daily schedule"
           icon={<Clock className="size-4" />}
           iconBg="var(--ochre-soft)"
@@ -634,8 +722,24 @@ export default function StaffDetailPage() {
         />
         <Ticket
           label="Pay"
-          value={employee.is_hourly ? `${formatCurrency(employee.hourly_rate)}/hr` : 'Salaried'}
-          meta={employee.is_hourly ? 'Hourly rate' : 'Fixed monthly'}
+          value={
+            employee.salary_type === 'hourly'
+              ? (Number(employee.hourly_rate) > 0 ? `${formatCurrency(employee.hourly_rate)}/hr` : 'Hourly')
+              : employee.salary_type === 'fixed_monthly'
+                ? formatCurrency(employee.monthly_salary)
+                : employee.salary_type === 'daily_by_presence'
+                  ? `${formatCurrency(employee.monthly_salary)}/mo`
+                  : 'Salaried'
+          }
+          meta={
+            employee.salary_type === 'hourly'
+              ? 'Hourly rate'
+              : employee.salary_type === 'fixed_monthly'
+                ? 'Fixed monthly'
+                : employee.salary_type === 'daily_by_presence'
+                  ? 'Daily by presence'
+                  : 'Fixed monthly'
+          }
           foot="Compensation"
           icon={<Banknote className="size-4" />}
           iconBg="var(--present-soft)"
@@ -731,26 +835,73 @@ export default function StaffDetailPage() {
                 className="border-[#A89872]"
               />
             </div>
-            <div className="space-y-2">
-              <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Hourly wage</label>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="e.g. 150"
-                disabled={!editForm.is_hourly}
-                value={editForm.hourly_rate}
-                onChange={(event) => setEditForm((current) => ({ ...current, hourly_rate: event.target.value }))}
-                className="border-[#A89872]"
-              />
+            <div className="space-y-2 md:col-span-2">
+              <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Salary type</label>
+              <select
+                className="h-10 w-full rounded-lg border border-[#A89872] bg-surface px-3 text-sm text-ink focus:border-ochre focus:outline-none"
+                value={editForm.salary_type}
+                onChange={(event) => setEditForm((current) => ({
+                  ...current,
+                  salary_type: event.target.value,
+                  ...(event.target.value === 'hourly'
+                    ? { monthly_salary: '' }
+                    : { hourly_rate: '', overtime_rate: '' }),
+                }))}
+              >
+                <option value="fixed_monthly">Fixed monthly</option>
+                <option value="hourly">Hourly</option>
+                <option value="daily_by_presence">Daily by presence</option>
+              </select>
             </div>
+            {editForm.salary_type === 'hourly' && (
+              <>
+                <div className="space-y-2">
+                  <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Hourly rate</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="e.g. 150"
+                    value={editForm.hourly_rate}
+                    onChange={(event) => setEditForm((current) => ({ ...current, hourly_rate: event.target.value }))}
+                    className="border-[#A89872]"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Overtime rate</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Defaults to hourly rate"
+                    value={editForm.overtime_rate}
+                    onChange={(event) => setEditForm((current) => ({ ...current, overtime_rate: event.target.value }))}
+                    className="border-[#A89872]"
+                  />
+                </div>
+              </>
+            )}
+            {editForm.salary_type !== 'hourly' && (
+              <div className="space-y-2 md:col-span-2">
+                <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Monthly salary</label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 30000"
+                  value={editForm.monthly_salary}
+                  onChange={(event) => setEditForm((current) => ({ ...current, monthly_salary: event.target.value }))}
+                  className="border-[#A89872]"
+                />
+              </div>
+            )}
           </div>
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-4 hidden">
             <input
               id="employee-hourly"
               type="checkbox"
-              checked={editForm.is_hourly}
-              onChange={(event) => setEditForm((current) => ({ ...current, is_hourly: event.target.checked }))}
+              checked={editForm.salary_type === 'hourly'}
+              onChange={() => {}}
               className="h-4 w-4 rounded border-line"
             />
             <label htmlFor="employee-hourly" className="font-mono text-[0.6875rem] uppercase tracking-[0.08em] text-muted">
@@ -778,6 +929,122 @@ export default function StaffDetailPage() {
               >
                 {deleting ? <Loader className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                 Delete employee
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={salaryPostDialogOpen}
+        onOpenChange={(open) => {
+          setSalaryPostDialogOpen(open);
+          if (!open) {
+            setPostResult(null);
+            setPostError(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Post Monthly Salary</DialogTitle>
+            <DialogDescription>
+              Calculate this month's salary and absence deductions for {employee.name}.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="inline-flex h-9 items-center rounded-md border border-input bg-background p-0.5 text-sm">
+              <button
+                type="button"
+                onClick={() => setPostPeriodByFormat('ad')}
+                title="Gregorian (AD) calendar"
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  postDateFormat === 'ad'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                AD
+              </button>
+              <button
+                type="button"
+                onClick={() => setPostPeriodByFormat('bs')}
+                title="Bikram Sambat (BS) calendar"
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  postDateFormat === 'bs'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                BS
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Year</label>
+                <select
+                  value={postYear}
+                  onChange={(e) => setPostYear(Number(e.target.value))}
+                  className="h-10 w-full rounded-lg border border-line bg-background px-3 text-sm text-ink focus:outline-none"
+                >
+                  {postDateFormat === 'bs'
+                    ? Array.from({ length: 5 }, (_, i) => salaryTodayBS.year - 2 + i).map((y) => (
+                        <option key={y} value={y}>{y} BS</option>
+                      ))
+                    : Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map((y) => (
+                        <option key={y} value={y}>{y} AD</option>
+                      ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Month</label>
+                <select
+                  value={postMonth}
+                  onChange={(e) => setPostMonth(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-line bg-background px-3 text-sm text-ink focus:outline-none"
+                >
+                  {postDateFormat === 'bs'
+                    ? BS_MONTHS.map((name, i) => (
+                        <option key={i + 1} value={i + 1}>{name}</option>
+                      ))
+                    : Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                        <option key={m} value={m}>
+                          {new Date(postYear, m - 1, 1).toLocaleString('default', { month: 'long' })}
+                        </option>
+                      ))}
+                </select>
+              </div>
+            </div>
+
+            {postError && (
+              <div className="rounded-lg border border-destructive/30 bg-absent-soft px-4 py-3 text-sm font-medium text-destructive">
+                {postError}
+              </div>
+            )}
+            {postResult && (
+              <div className="rounded-lg border border-present/30 bg-present-soft px-4 py-3 text-sm font-medium text-present">
+                {postResult}
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-1">
+              <Button
+                onClick={handlePostMonthlySalary}
+                disabled={postingMonthly}
+                className="flex-1 gap-2 rounded-full"
+              >
+                {postingMonthly ? <Loader className="h-4 w-4 animate-spin" /> : <CalendarDays className="h-4 w-4" />}
+                {postingMonthly ? 'Posting…' : 'Post Salary'}
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-full px-6"
+                onClick={() => setSalaryPostDialogOpen(false)}
+                disabled={postingMonthly}
+              >
+                Cancel
               </Button>
             </div>
           </div>
@@ -1216,8 +1483,12 @@ export default function StaffDetailPage() {
         <TransactionFormDialog
           isOpen
           onClose={() => setTransactionFormOpen(false)}
-          onSuccess={() => {
+          onSuccess={(result) => {
             setStatementRefreshKey((key) => key + 1);
+            const newDue = result?.employee?.due;
+            if (typeof newDue === 'number') {
+              setEmployee((prev) => (prev ? { ...prev, due: newDue } : prev));
+            }
           }}
           employees={employee ? [{ id: employee.id, name: employee.name, employee_code: employee.employee_code }] : []}
           dateFormat={dateFormat}

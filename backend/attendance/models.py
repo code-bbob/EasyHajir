@@ -47,7 +47,7 @@ class AttendanceEvent(models.Model):
 class DailyAttendance(models.Model):
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='daily_attendance')
     attendance_date = models.DateField(db_index=True)
-    attendance_date_bs = models.DateField(blank=True, null=True, db_index=True)
+    attendance_date_bs = models.CharField(max_length=10, blank=True, null=True, db_index=True)
     first_check_in = models.DateTimeField(blank=True, null=True)
     last_check_out = models.DateTimeField(blank=True, null=True)
     first_ot_in = models.DateTimeField(blank=True, null=True)
@@ -107,7 +107,7 @@ class Holiday(models.Model):
     )
     name = models.CharField(max_length=255)
     date = models.DateField(db_index=True)
-    attendance_date_bs = models.DateField(blank=True, null=True, db_index=True)
+    attendance_date_bs = models.CharField(max_length=10, blank=True, null=True, db_index=True)
     holiday_type = models.CharField(max_length=16, choices=HOLIDAY_TYPES, default='public')
     repeats_yearly = models.BooleanField(
         default=False,
@@ -123,7 +123,6 @@ class Holiday(models.Model):
 
     def save(self, *args, **kwargs):
         if self.date and not self.attendance_date_bs:
-            from datetime import date as _date
             y, m, d = ad_to_bs(self.date)
-            self.attendance_date_bs = _date(int(y), int(m), int(d))
+            self.attendance_date_bs = format_bs_date(y, m, d)
         super().save(*args, **kwargs)

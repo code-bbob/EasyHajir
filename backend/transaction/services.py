@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date as _date
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 
 from enterprise.models import Employee
@@ -20,7 +20,7 @@ def _amount_for_summary(summary, employee: Employee) -> float | None:
     Returns None when the employee is not paid hourly, has no hourly rate,
     has not checked out, or worked no positive time.
     """
-    if not employee.is_hourly or not employee.hourly_rate:
+    if employee.salary_type != 'hourly' or not employee.hourly_rate:
         return None
     if summary is None or summary.last_check_out is None:
         return None
@@ -117,7 +117,7 @@ def maybe_reconcile_transaction(employee: Employee, attendance_date, *, is_check
       exists, so later break edits keep the posted amount accurate while a
       check-in without check-out never creates a transaction.
     """
-    if not employee.is_hourly or not employee.hourly_rate:
+    if employee.salary_type != 'hourly' or not employee.hourly_rate:
         return None
 
     if is_checkout:
@@ -151,7 +151,7 @@ def paid_leave_daily_rate(employee: Employee) -> float | None:
     Returns None when the employee is not paid hourly or has no rate (e.g.
     salaried staff), in which case no leave transaction is auto-posted.
     """
-    if not employee.is_hourly or not employee.hourly_rate:
+    if employee.salary_type != 'hourly' or not employee.hourly_rate:
         return None
     return round(scheduled_shift_minutes(employee) / 60 * employee.hourly_rate, 2)
 
@@ -204,3 +204,265 @@ def reverse_paid_leave_transaction(request_obj) -> None:
     txn = EmployeeTransaction.objects.filter(leave_request_id=request_obj.id).first()
     if txn is not None:
         txn.delete()
+
+
+# ---------------------------------------------------------------------------
+# Monthly salary posting (absence-deduction model)
+# ---------------------------------------------------------------------------
+# For each non-hourly employee with a monthly_salary, we compute the number of
+# absent working days in the requested month, calculate the deduction, and post
+# a single transaction today with the deduction (negative amount).
+# Re-running for the same employee+month replaces the previous deduction.
+
+
+def _month_bounds_ad(year: int, month: int) -> tuple[_date, _date]:
+    """Return (first_day, last_day) in AD for an AD year/month."""
+    import calendar as _calendar
+
+    last_day = _calendar.monthrange(year, month)[1]
+    return _date(year, month, 1), _date(year, month, last_day)
+
+
+def _month_bounds_from_bs(bs_year: int, bs_month: int) -> tuple[_date, _date]:
+    """Convert a BS year/month to AD month bounds."""
+    from attendance.date_utils import get_nepali_month_days, bs_to_ad
+
+    first_ad = bs_to_ad(bs_year, bs_month, 1)
+    bs_days = get_nepali_month_days(bs_year, bs_month)
+    last_ad = bs_to_ad(bs_year, bs_month, bs_days)
+    return first_ad, last_ad
+
+
+def _get_month_bounds(year: int, month: int, date_format: str = 'ad') -> tuple[_date, _date]:
+    if date_format == 'bs':
+        return _month_bounds_from_bs(year, month)
+    return _month_bounds_ad(year, month)
+
+
+def _month_label(year: int, month: int, date_format: str = 'ad') -> str:
+    if date_format == 'bs':
+        return f'{year}-{month:02d} BS'
+    import calendar as _calendar
+
+    return f'{_calendar.month_name[month]} {year}'
+
+
+@transaction.atomic
+def working_days_in_month(employee: Employee, year: int, month: int, date_format: str = 'ad') -> list[_date]:
+    """Working days for the employee within the month (AD or BS)."""
+    from datetime import timedelta
+
+    from attendance.workcalendar import is_working_day
+
+    start, end = _get_month_bounds(year, month, date_format)
+    days = []
+    day = start
+    while day <= end:
+        if is_working_day(employee, day):
+            days.append(day)
+        day += timedelta(days=1)
+    return days
+
+
+@transaction.atomic
+def paid_leave_days_in_month(employee: Employee, year: int, month: int, date_format: str = 'ad') -> set[_date]:
+    """Approved full-day PAID leave days within the month."""
+    from datetime import timedelta as _timedelta
+
+    from attendance.workcalendar import is_working_day
+    from leave.models import LeaveRequest
+
+    start, end = _get_month_bounds(year, month, date_format)
+    requests = LeaveRequest.objects.filter(
+        employee=employee,
+        enterprise=employee.enterprise,
+        status='approved',
+        leave_type__is_paid=True,
+        leave_duration='full',
+        start_date__lte=end,
+        end_date__gte=start,
+    ).select_related('leave_type')
+
+    paid_days: set[_date] = set()
+    for req in requests:
+        day = max(req.start_date, start)
+        while day <= min(req.end_date, end):
+            if is_working_day(employee, day):
+                paid_days.add(day)
+            day += _timedelta(days=1)
+    return paid_days
+
+
+def present_days_in_month(employee: Employee, year: int, month: int, date_format: str = 'ad') -> set[_date]:
+    """Working days the employee was present (check-in OR DailyAttendance.present=True).
+
+    Only returns dates that are also working days so that clock-ins on
+    dayoffs (weekends, holidays) don't inflate the present count.
+    """
+    from attendance.models import DailyAttendance
+
+    start, end = _get_month_bounds(year, month, date_format)
+    rows = DailyAttendance.objects.filter(
+        employee=employee,
+        attendance_date__gte=start,
+        attendance_date__lte=end,
+    ).filter(
+        models.Q(first_check_in__isnull=False) | models.Q(present=True),
+    ).values_list('attendance_date', flat=True)
+    present_dates = set(rows)
+
+    # Restrict to actual working days only.
+    working = set(working_days_in_month(employee, year, month, date_format))
+    return present_dates & working
+
+
+@transaction.atomic
+def post_monthly_absence_salary(
+    employee: Employee,
+    year: int,
+    month: int,
+    date_format: str = 'ad',
+) -> dict:
+    """Post the monthly salary and absence deduction for the given month.
+
+    Two transactions are posted today:
+      1. Positive  = full monthly_salary (salary accrual)
+      2. Negative  = absent_days × per_day_rate (deduction, if any)
+
+    Paid full-day leaves count as present (no deduction for them).
+    Re-runnable: previous salary+deduction pair for the month is replaced.
+    """
+    today = _date.today()
+    label = _month_label(year, month, date_format)
+    salary_txn_desc = f'Monthly salary: {label}'
+
+    result = {
+        'employee_id': employee.id,
+        'employee_name': employee.name,
+        'salary_type': employee.salary_type,
+        'monthly_salary': employee.monthly_salary,
+        'salary_amount': 0.0,
+        'deduction_amount': 0.0,
+        'absent_days': 0,
+        'working_days': 0,
+        'per_day_rate': 0.0,
+        'salary_desc': '',
+        'deduction_desc': '',
+        'replaced': False,
+    }
+
+    if employee.salary_type == 'hourly' or not employee.monthly_salary:
+        return result
+
+    # --- clean up previous pair for this month ---
+    old_txns = EmployeeTransaction.objects.filter(
+        employee=employee,
+        monthly_salary=True,
+        desc__startswith=f'Monthly salary: {label}',
+    ) | EmployeeTransaction.objects.filter(
+        employee=employee,
+        monthly_salary=True,
+        desc__startswith=f'Salary deduction for {label}',
+    )
+    if old_txns.exists():
+        for txn in old_txns:
+            txn.delete()
+        result['replaced'] = True
+        # EmployeeTransaction.delete() restores due in the DB; re-sync so the
+        # net below starts from the restored baseline.
+        employee.refresh_from_db()
+
+    # --- transaction 1: salary accrual (positive) ---
+    salary_txn = EmployeeTransaction.objects.create(
+        employee=employee,
+        amount=employee.monthly_salary,
+        date=today,
+        monthly_salary=True,
+        enterprise=employee.enterprise,
+        branch=employee.branch,
+        department=employee.department,
+        desc=salary_txn_desc,
+    )
+    result['salary_amount'] = employee.monthly_salary
+    result['salary_desc'] = salary_txn_desc
+
+    # --- transaction 2: absence deduction (negative, if any) ---
+    working = working_days_in_month(employee, year, month, date_format)
+    working_count = len(working)
+
+    net_due = employee.monthly_salary
+    if working_count <= 0:
+        employee.due = round((employee.due or 0) + net_due, 2)
+        employee.save(update_fields=['due'])
+        return result
+
+    present = present_days_in_month(employee, year, month, date_format)
+    paid_leave = paid_leave_days_in_month(employee, year, month, date_format)
+    absent_count = max(0, working_count - len(present) - len(paid_leave))
+
+    per_day = round(employee.monthly_salary / working_count, 2)
+    deduction = round(absent_count * per_day, 2)
+
+    result['working_days'] = working_count
+    result['absent_days'] = absent_count
+    result['per_day_rate'] = per_day
+
+    if deduction > 0:
+        deduction_desc = (
+            f'Salary deduction for {label}: '
+            f'{absent_count} absent day{"s" if absent_count != 1 else ""} × '
+            f'Rs. {per_day:,.2f}/day = Rs. {deduction:,.2f}'
+        )
+        EmployeeTransaction.objects.create(
+            employee=employee,
+            amount=-deduction,
+            date=today,
+            monthly_salary=True,
+            enterprise=employee.enterprise,
+            branch=employee.branch,
+            department=employee.department,
+            desc=deduction_desc,
+        )
+        net_due -= deduction
+        result['deduction_amount'] = -deduction
+        result['deduction_desc'] = deduction_desc
+
+    employee.due = round((employee.due or 0) + net_due, 2)
+    employee.save(update_fields=['due'])
+
+    return result
+
+
+@transaction.atomic
+def post_monthly_absence_salary_for_enterprise(
+    enterprise,
+    year: int,
+    month: int,
+    date_format: str = 'ad',
+    employee_id=None,
+) -> dict:
+    """Post monthly salary + absence deductions for all eligible employees."""
+    qs = Employee.objects.filter(
+        enterprise=enterprise,
+        salary_type__in=['fixed_monthly', 'daily_by_presence'],
+    )
+    if employee_id is not None:
+        qs = qs.filter(id=employee_id)
+
+    results = []
+    for emp in qs:
+        if not emp.monthly_salary:
+            continue
+        results.append(post_monthly_absence_salary(emp, year, month, date_format))
+
+    total_deduction = round(sum(abs(r['deduction_amount']) for r in results), 2)
+    return {
+        'year': year,
+        'month': month,
+        'date_format': date_format,
+        'enterprise_id': enterprise.id,
+        'processed_employees': len(results),
+        'total_deduction': total_deduction,
+        'results': results,
+    }
+

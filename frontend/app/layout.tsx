@@ -26,7 +26,7 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "EziHR - Attendance Management",
+  title: "EasyHajir - Attendance Management",
   description: "Employee attendance tracking and management system",
   icons: {
     icon: "/cropped.png",

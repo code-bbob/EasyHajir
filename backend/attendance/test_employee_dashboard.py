@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from attendance.date_utils import ad_to_bs, format_bs_date
 from attendance.models import DailyAttendance
 from enterprise.models import Branch, Department, Employee, Enterprise
 
@@ -57,7 +58,7 @@ class EmployeeDashboardAPITests(TestCase):
             worked_minutes=480,
             present=True,
         )
-        daily.attendance_date_bs = today
+        daily.attendance_date_bs = format_bs_date(*ad_to_bs(today))
         daily.save(update_fields=['attendance_date_bs'])
 
         response = self.client.get('/attendance/api/employee-dashboard/')

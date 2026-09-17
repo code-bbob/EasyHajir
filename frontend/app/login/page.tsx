@@ -37,14 +37,14 @@ export default function LoginPage() {
       <div className="relative hidden h-full flex-col col-span-3 bg-muted p-10 text-white lg:flex dark:border-r">
         <div className="absolute inset-0 bg-zinc-900" />
         <div className="relative z-20 flex items-center gap-4 text-lg font-medium tracking-tight">
-          <img src="/cropped.png" alt="EziHR" className="h-8 w-auto object-contain" />
-            <p className='text-white font-bold text-2xl'>EziHR</p>
+          <img src="/cropped.png" alt="EasyHajir" className="h-8 w-auto object-contain" />
+            <p className='text-white font-bold text-2xl'>EasyHajir</p>
         </div>
         <div className='relative text-white top-1/3 text-6xl font-medium'> <p>Human Resources, </p> <p className='text-5xl ml-48'>made effortless !!</p></div>
         <div className="relative z-20 mt-auto">
           <blockquote className="space-y-2">
             <p className="text-lg">
-              &ldquo;EziHR has completely streamlined our workforce management. It's the most reliable and performant SAAS platform we've utilized across our enterprises in Nepal.&rdquo;
+              &ldquo;EasyHajir has completely streamlined our workforce management. It's the most reliable and performant SAAS platform we've utilized across our enterprises in Nepal.&rdquo;
             </p>
             <footer className="text-sm text-zinc-400">Priya M. — HR Director</footer>
           </blockquote>
@@ -54,7 +54,7 @@ export default function LoginPage() {
         <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
           <div className="flex flex-col space-y-2 text-center">
             <div className="flex justify-center mb-2 lg:hidden">
-              <img src="/cropped-blue.png" alt="EziHR" className="h-10 w-auto object-contain" />
+              <img src="/cropped-blue.png" alt="EasyHajir" className="h-10 w-auto object-contain" />
             </div>
             <h1 className="text-2xl font-semibold tracking-tight">
               Welcome back

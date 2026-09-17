@@ -23,6 +23,7 @@ class EmployeeTransactionSerializer(serializers.ModelSerializer):
             'date_bs',
             'desc',
             'daily_salary',
+            'monthly_salary',
             'leave_request',
             'branch',
             'department',

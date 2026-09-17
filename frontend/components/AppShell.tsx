@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	const [attendanceData, setAttendanceData] = useState<DashboardData | null>(null)
 	const [employeeList, setEmployeeList] = useState<any[]>([])
 	const [employeeCount, setEmployeeCount] = useState<number>(0)
-	const isAuthPage = pathname === '/login' || pathname?.startsWith('/login/')
+	const isAuthPage = pathname === '/login' || pathname?.startsWith('/login/') || pathname === '/about' || pathname?.startsWith('/about/')
 
 	useEffect(() => {
 		if (!isAuthenticated) return
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	return (
 		<SidebarProvider>
 			<DashboardSidebar
-				enterpriseName={hierarchicalData?.enterprise?.name || 'EziHR'}
+				enterpriseName={hierarchicalData?.enterprise?.name || 'EasyHajir'}
 				attendanceDate={attendanceData?.attendance_date ?? null}
 				totalEmployees={employeeCount}
 				presentCount={presentCount}
@@ -202,7 +202,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 			<SidebarInset>
 				<div className="min-h-screen min-w-0 overflow-x-hidden bg-background dark:bg-background flex flex-col font-sans">
-					<Navbar title="EziHR" subtitle="Enterprise command center" infoItems={infoItems} />
+					<Navbar title="EasyHajir" subtitle="Enterprise command center" infoItems={infoItems} />
 					{children}
 				</div>
 			</SidebarInset>

@@ -124,7 +124,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'employee_code', 'name', 'avatar', 'email', 'address', 'phone', 'dob',
             'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'created_at',
-            'due', 'is_hourly', 'hourly_rate', 'overtime_rate',
+            'due', 'salary_type', 'hourly_rate', 'overtime_rate',
+            'monthly_salary',
         ]
         read_only_fields = ['id', 'created_at']
 
@@ -150,9 +151,14 @@ class EmployeeCreateSerializer(serializers.Serializer):
     enterprise_id = serializers.IntegerField(required=True)
     branch_id = serializers.IntegerField(required=True)
     department_id = serializers.IntegerField(required=False, allow_null=True)
-    is_hourly = serializers.BooleanField(required=False, default=False)
     hourly_rate = serializers.FloatField(required=False, allow_null=True)
     overtime_rate = serializers.FloatField(required=False, allow_null=True)
+    salary_type = serializers.ChoiceField(
+        choices=['fixed_monthly', 'hourly', 'daily_by_presence'],
+        required=False,
+        default='fixed_monthly',
+    )
+    monthly_salary = serializers.FloatField(required=False, allow_null=True)
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -210,9 +216,10 @@ class EmployeeCreateSerializer(serializers.Serializer):
         arrival_time = validated_data.pop('arrival_time', None)
         departure_time = validated_data.pop('departure_time', None)
         avatar = validated_data.pop('avatar', None)
-        is_hourly = validated_data.pop('is_hourly', False)
         hourly_rate = validated_data.pop('hourly_rate', None)
         overtime_rate = validated_data.pop('overtime_rate', None)
+        salary_type = validated_data.pop('salary_type', 'fixed_monthly')
+        monthly_salary = validated_data.pop('monthly_salary', None)
 
         with transaction.atomic():
             if provided_employee_code:
@@ -250,9 +257,10 @@ class EmployeeCreateSerializer(serializers.Serializer):
                 address=address,
                 phone=phone,
                 dob=dob,
-                is_hourly=is_hourly,
+                salary_type=salary_type,
                 hourly_rate=hourly_rate,
                 overtime_rate=overtime_rate,
+                monthly_salary=monthly_salary,
             )
 
         return employee

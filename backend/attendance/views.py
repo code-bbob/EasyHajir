@@ -1742,11 +1742,10 @@ class IClockDataParserView(APIView):
 
                 # Ensure BS date is populated for created records (and kept consistent)
                 try:
-                    from attendance.date_utils import ad_to_bs
-                    from datetime import date as _date
+                    from attendance.date_utils import ad_to_bs, format_bs_date
 
                     y, m, d = ad_to_bs(record.attendance_date)
-                    next_bs = _date(int(y), int(m), int(d))
+                    next_bs = format_bs_date(y, m, d)
                     if created or record.attendance_date_bs != next_bs:
                         record.attendance_date_bs = next_bs
                         record.save(update_fields=['attendance_date_bs'])
