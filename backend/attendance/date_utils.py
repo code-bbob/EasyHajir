@@ -6,9 +6,10 @@ This module provides functions to convert between Nepali (BS) and English (AD) c
 
 from datetime import date, datetime, timedelta
 
-# Nepali date range mapping (year, month, day) to Gregorian date
-# Mirrors nepali_date_utils.calendar_data (the authoritative conversion
-# source used by ad_to_bs/bs_to_ad). Years 2000-2092.
+# Nepali month lengths, BS 2000-2099. Copied verbatim from the frontend's
+# `nepali-datetime` package (used by bs-ad-calendar-react) so that AD<->BS
+# conversion is identical on both sides. Do not swap in another source
+# without updating the frontend too, or BS dates will drift by a day.
 NEPALI_MONTH_DAYS = {
     2000: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 29, 31],
     2001: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
@@ -91,18 +92,25 @@ NEPALI_MONTH_DAYS = {
     2078: [31, 31, 31, 32, 31, 31, 30, 29, 30, 29, 30, 30],
     2079: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
     2080: [31, 32, 31, 32, 31, 30, 30, 30, 29, 29, 30, 30],
-    2081: [31, 31, 32, 32, 31, 30, 30, 30, 29, 30, 30, 30],
-    2082: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 30, 30],
-    2083: [31, 31, 32, 31, 31, 30, 30, 30, 29, 30, 30, 30],
-    2084: [31, 31, 32, 31, 31, 30, 30, 30, 29, 30, 30, 30],
-    2085: [31, 32, 31, 32, 30, 31, 30, 30, 29, 30, 30, 30],
-    2086: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 30, 30],
-    2087: [31, 31, 32, 31, 31, 31, 30, 30, 29, 30, 30, 30],
-    2088: [30, 31, 32, 32, 30, 31, 30, 30, 29, 30, 30, 30],
-    2089: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 30, 30],
-    2090: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 30, 30],
-    2091: [31, 31, 32, 31, 31, 31, 30, 30, 29, 30, 30, 30],
-    2092: [31, 31, 32, 32, 31, 30, 30, 30, 29, 30, 30, 30],
+    2081: [31, 32, 31, 32, 31, 30, 30, 30, 29, 30, 29, 31],
+    2082: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2083: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2084: [31, 32, 31, 32, 31, 30, 30, 30, 29, 29, 30, 31],
+    2085: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 29, 31],
+    2086: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2087: [31, 31, 32, 32, 31, 30, 30, 29, 30, 29, 30, 30],
+    2088: [31, 32, 31, 32, 31, 30, 30, 30, 29, 29, 30, 31],
+    2089: [30, 32, 31, 32, 31, 30, 30, 30, 29, 30, 29, 31],
+    2090: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2091: [31, 31, 32, 32, 31, 30, 30, 29, 30, 29, 30, 30],
+    2092: [31, 32, 31, 32, 31, 30, 30, 30, 29, 29, 30, 31],
+    2093: [31, 31, 31, 32, 31, 31, 29, 30, 30, 29, 29, 31],
+    2094: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2095: [31, 31, 32, 32, 31, 30, 30, 29, 30, 29, 30, 30],
+    2096: [31, 32, 31, 32, 31, 30, 30, 30, 29, 29, 30, 31],
+    2097: [31, 31, 31, 32, 31, 31, 29, 30, 30, 29, 30, 30],
+    2098: [31, 31, 32, 31, 31, 31, 30, 29, 30, 29, 30, 30],
+    2099: [31, 31, 32, 32, 31, 30, 30, 29, 30, 29, 30, 30],
 }
 
 # Reference point: Nepali 2000-01-01 is Gregorian 1943-04-14
@@ -115,28 +123,11 @@ NEPALI_EPOCH_BS_DAY = 1
 from typing import Union, Tuple
 
 
-# Prefer the external `nepali_date_utils` package for conversion if available.
-try:
-    from nepali_date_utils import converter as _ndu_converter
-    _HAS_NEPALI_CONVERTER = True
-except Exception:
-    _ndu_converter = None
-    _HAS_NEPALI_CONVERTER = False
-
-# Use the package's own month table as the fallback source for years that are
-# not explicitly listed below. The installed package currently covers BS 1978
-# through 2092.
-try:
-    from nepali_date_utils.data import calendar_data as _PACKAGE_CALENDAR_DATA
-except Exception:
-    _PACKAGE_CALENDAR_DATA = {}
 
 
 def get_nepali_month_days(nepali_year: int, nepali_month: int) -> int:
     """Get number of days in a Nepali month."""
     if nepali_year not in NEPALI_MONTH_DAYS:
-        if nepali_year in _PACKAGE_CALENDAR_DATA:
-            return _PACKAGE_CALENDAR_DATA[nepali_year][nepali_month - 1]
         raise ValueError(f"Nepali year out of supported range: {nepali_year}")
     return NEPALI_MONTH_DAYS[nepali_year][nepali_month - 1]
 
@@ -155,25 +146,10 @@ def ad_to_bs(gregorian_date: Union[date, datetime]) -> Tuple[int, int, int]:
         >>> ad_to_bs(date(2023, 5, 15))
         (2080, 2, 1)
     """
-    # Try external converter first (more up-to-date/accurate)
-    if _HAS_NEPALI_CONVERTER:
-        try:
-            if isinstance(gregorian_date, datetime):
-                gregorian_date = gregorian_date.date()
-            s = gregorian_date.strftime('%Y/%m/%d')
-            res = _ndu_converter.ad_to_bs(s)
-            # Normalise separators and parse
-            res = str(res).replace('-', '/')
-            y, m, d = res.split('/')
-            return int(y), int(m), int(d)
-        except Exception:
-            # Fall back to internal implementation on any error
-            pass
-
     if isinstance(gregorian_date, datetime):
         gregorian_date = gregorian_date.date()
 
-    # Calculate days from epoch (internal fallback)
+    # Calculate days from epoch
     delta_days = (gregorian_date - NEPALI_EPOCH_AD).days
 
     # Start from epoch
@@ -222,19 +198,6 @@ def bs_to_ad(nepali_year: int, nepali_month: int, nepali_day: int) -> date:
         >>> bs_to_ad(2080, 2, 1)
         datetime.date(2023, 5, 15)
     """
-    # Try external converter first
-    if _HAS_NEPALI_CONVERTER:
-        try:
-            s = f"{int(nepali_year)}/{int(nepali_month)}/{int(nepali_day)}"
-            res = _ndu_converter.bs_to_ad(s)
-            res = str(res).replace('-', '/')
-            # Expect YYYY/MM/DD
-            return datetime.strptime(res, '%Y/%m/%d').date()
-        except Exception:
-            # Fall back to internal implementation on any error
-            pass
-
-    # Internal fallback calculation
     days = 0
 
     # Add days for complete years
