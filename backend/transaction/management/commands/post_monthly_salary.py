@@ -67,10 +67,7 @@ class Command(BaseCommand):
             total += summary['processed_employees']
             for res in summary['results']:
                 if res['deduction_amount'] < 0:
-                    self.stdout.write(
-                        f"  - {res['employee_name']}: {res['absent_days']} absent day(s) "
-                        f"→ Rs. {abs(res['deduction_amount']):,.2f} deduction"
-                    )
+                    self.stdout.write(f"  - {res['employee_name']}: {res['deduction_desc']}")
                 else:
                     self.stdout.write(
                         f"  - {res['employee_name']}: full attendance, no deduction"

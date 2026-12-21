@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CalendarCheck, CalendarClock, CalendarOff, ClipboardList, Hourglass, Loader2, Plus } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { apiClient } from '@/lib/api-client';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { CalendarOff, Plus, ClipboardList, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
+import { EmptyState, LineTabs, Meter, PageHeader, Panel, Pill, Ticket } from '@/components/ledger';
 
 interface LeaveBalance {
   id: number;
@@ -29,8 +29,37 @@ interface LeaveRequest {
   days: number;
   reason: string;
   status: string;
+  rejected_reason?: string;
   created_at: string;
 }
+
+type Tab = 'all' | 'pending' | 'approved' | 'rejected';
+
+const STATUS_TONE: Record<string, 'ochre' | 'present' | 'absent' | 'muted'> = {
+  pending: 'ochre',
+  approved: 'present',
+  rejected: 'absent',
+  cancelled: 'muted',
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function prettyRange(start: string, end: string) {
+  const [y1, m1, d1] = start.split('-').map(Number);
+  const [y2, m2, d2] = end.split('-').map(Number);
+  const a = `${MONTHS[m1 - 1]} ${d1}`;
+  if (start === end) return `${a}, ${y1}`;
+  if (y1 === y2 && m1 === m2) return `${a} – ${d2}, ${y1}`;
+  return `${a} – ${MONTHS[m2 - 1]} ${d2}, ${y2}`;
+}
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const fieldCls =
+  'h-9 w-full rounded-[7px] border border-line bg-card px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ochre/30';
+const labelCls = 'mb-1.5 block font-mono text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-muted';
 
 export default function MyLeavePage() {
   const router = useRouter();
@@ -38,14 +67,12 @@ export default function MyLeavePage() {
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    leave_type_id: '',
-    start_date: '',
-    end_date: '',
-    leave_duration: 'full',
-    reason: '',
-  });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [tab, setTab] = useState<Tab>('all');
+  const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [form, setForm] = useState({ leave_type_id: '', start_date: '', end_date: '', leave_duration: 'full', reason: '' });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
@@ -56,26 +83,28 @@ export default function MyLeavePage() {
   useEffect(() => {
     if (!isAuthenticated || !user) return;
     let cancelled = false;
-    setLoading(true);
     Promise.all([apiClient.myLeave.balances(), apiClient.myLeave.requests()])
       .then(([b, r]) => {
-        if (!cancelled) {
-          setBalances(b.balances || []);
-          setRequests(r.results || []);
-        }
+        if (cancelled) return;
+        setBalances(b.balances || []);
+        setRequests(r.results || []);
       })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, user, reloadKey]);
 
-  const refreshData = async () => {
-    const [b, r] = await Promise.all([apiClient.myLeave.balances(), apiClient.myLeave.requests()]);
-    setBalances(b.balances || []);
-    setRequests(r.results || []);
-  };
+  const selectedBalance = balances.find((b) => String(b.leave_type.id) === form.leave_type_id);
+  const requestedDays = (() => {
+    if (!form.start_date) return 0;
+    const end = form.end_date || form.start_date;
+    const ms = new Date(end).getTime() - new Date(form.start_date).getTime();
+    const n = Math.floor(ms / 86400000) + 1;
+    return n > 0 ? (form.leave_duration === 'full' ? n : 0.5) : 0;
+  })();
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!form.leave_type_id || !form.start_date) return;
     setSubmitting(true);
     setSubmitError('');
@@ -87,293 +116,241 @@ export default function MyLeavePage() {
         leave_duration: form.leave_duration,
         reason: form.reason,
       });
-      setShowForm(false);
+      setOpen(false);
       setForm({ leave_type_id: '', start_date: '', end_date: '', leave_duration: 'full', reason: '' });
-      await refreshData();
-    } catch (err: any) {
-      setSubmitError(err?.message || 'Failed to submit leave request');
+      setNotice('Request sent. You will see it here once your admin approves it.');
+      setTab('pending');
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to submit leave request');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const statusColor = (s: string) => {
-    if (s === 'approved') return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
-    if (s === 'rejected') return 'bg-red-500/10 text-red-600 dark:text-red-400';
-    if (s === 'pending') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400';
-    return 'bg-muted text-muted-foreground';
-  };
-
-  const totalAllocated = balances.reduce((sum, b) => sum + b.allocated_days, 0);
-  const totalUsed = balances.reduce((sum, b) => sum + b.used_days, 0);
-  const totalAvailable = balances.reduce((sum, b) => sum + b.available_days, 0);
-  const pendingCount = requests.filter((r) => r.status === 'pending').length;
+  const totalAllocated = balances.reduce((s, b) => s + b.allocated_days, 0);
+  const totalUsed = balances.reduce((s, b) => s + b.used_days, 0);
+  const totalAvailable = balances.reduce((s, b) => s + b.available_days, 0);
+  const pending = requests.filter((r) => r.status === 'pending');
+  const today = todayIso();
+  const next = requests
+    .filter((r) => r.status === 'approved' && r.end_date >= today)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+  const visible = requests.filter((r) => tab === 'all' || r.status === tab);
+  const year = balances[0]?.year ?? new Date().getFullYear();
 
   if (authLoading || loading) {
     return (
-      <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-6 max-w-7xl mx-auto w-full">
-        <Skeleton className="h-10 w-1/3 mb-6" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-32 w-full" />
+      <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full space-y-6">
+        <Skeleton className="h-12 w-56" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36 w-full" />)}
         </div>
-        <Skeleton className="h-64 w-full mt-6" />
+        <Skeleton className="h-64 w-full" />
       </div>
     );
   }
 
   return (
-    <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-8 w-full">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
-            My Leave
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage your leave requests and view balances
-          </p>
+    <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full">
+      <PageHeader
+        title="My Leave"
+        eyebrow={`Leave balance — ${year}`}
+        actions={
+          <Button className="h-9 rounded-[7px] bg-ink px-4 text-card hover:bg-ink/90" onClick={() => setOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" /> Request leave
+          </Button>
+        }
+      />
+
+      {notice && (
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-present/30 bg-present-soft px-4 py-3 text-sm text-present">
+          {notice}
+          <button onClick={() => setNotice(null)} className="font-mono text-xs opacity-70 hover:opacity-100">Dismiss</button>
         </div>
-        <Button onClick={() => setShowForm(!showForm)} size="sm">
-          <Plus className="h-4 w-4 mr-1" />
-          Request Leave
-        </Button>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-9">
+        <Ticket
+          label="Days available"
+          value={totalAvailable}
+          meta={`of ${totalAllocated} allocated this year`}
+          foot="NO. 001 — AVAILABLE"
+          icon={<CalendarCheck className="size-[15px]" />}
+          iconBg="var(--present-soft)"
+          iconColor="var(--present)"
+          valueColor="text-present"
+        />
+        <Ticket
+          label="Days used"
+          value={totalUsed}
+          meta="Only working days are counted"
+          foot="NO. 002 — USED"
+          icon={<CalendarOff className="size-[15px]" />}
+          iconBg="var(--ochre-soft)"
+          iconColor="var(--ochre)"
+          valueColor="text-ochre"
+        />
+        <Ticket
+          label="Waiting for approval"
+          value={pending.length}
+          meta={pending.length ? 'Your admin has been notified' : 'Nothing pending'}
+          foot="NO. 003 — PENDING"
+          icon={<Hourglass className="size-[15px]" />}
+          iconBg="#EEF0F3"
+          iconColor="var(--ink)"
+          onClick={() => setTab('pending')}
+        />
+        <Ticket
+          compact
+          label="Next leave"
+          value={next ? prettyRange(next.start_date, next.end_date).replace(/, \d{4}$/, '') : '—'}
+          meta={next ? `${next.leave_type.name} · ${next.days} day${next.days === 1 ? '' : 's'}` : 'No upcoming leave'}
+          foot="NO. 004 — UPCOMING"
+          icon={<CalendarClock className="size-[15px]" />}
+          iconBg="#EEF0F3"
+          iconColor="var(--ink)"
+        />
       </div>
 
-      {/* New Leave Request Form */}
-      {showForm && (
-        <Card className="shadow-sm border-border/50">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle>New Leave Request</CardTitle>
-            <CardDescription>Submit a new leave request for approval</CardDescription>
-          </CardHeader>
-          <CardContent className="pt-6 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-5">
+        <Panel title="Balances" subtitle="Days left of days allocated">
+          {balances.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted">No leave has been allocated to you yet.</p>
+          ) : (
+            <ul className="space-y-4">
+              {balances.map((b) => {
+                const low = b.allocated_days > 0 && b.available_days <= Math.max(1, b.allocated_days * 0.2);
+                return (
+                  <li key={b.id}>
+                    <div className="mb-1.5 flex items-baseline justify-between">
+                      <span className="text-[0.875rem] text-ink">{b.leave_type.name}</span>
+                      <span className={cn('font-mono text-[0.9375rem] font-semibold', low ? 'text-absent' : 'text-ink')}>
+                        {b.available_days}
+                        <span className="text-[0.75rem] font-normal text-muted"> / {b.allocated_days} days</span>
+                      </span>
+                    </div>
+                    <Meter value={b.used_days} max={b.allocated_days} tone={low ? 'absent' : 'ochre'} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel title="My requests" subtitle={`${requests.length} this year`}>
+          <LineTabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { value: 'all', label: 'All', count: requests.length },
+              { value: 'pending', label: 'Pending', count: pending.length },
+              { value: 'approved', label: 'Approved', count: requests.filter((r) => r.status === 'approved').length },
+              { value: 'rejected', label: 'Rejected', count: requests.filter((r) => r.status === 'rejected').length },
+            ]}
+          />
+          {visible.length === 0 ? (
+            <EmptyState icon={<ClipboardList className="h-10 w-10" />} title="No requests">
+              {tab === 'all' ? 'Requests you send will show up here.' : `You have no ${tab} requests.`}
+            </EmptyState>
+          ) : (
+            <ul className="divide-y divide-line">
+              {visible.map((r) => {
+                const [, m, d] = r.start_date.split('-');
+                return (
+                  <li key={r.id} className="flex items-start gap-4 py-3.5">
+                    <div className="w-11 shrink-0 rounded-[7px] border border-line bg-paper/50 py-1 text-center">
+                      <p className="font-mono text-base font-semibold leading-tight text-ink">{Number(d)}</p>
+                      <p className="font-mono text-[0.625rem] uppercase text-muted">{MONTHS[Number(m) - 1]}</p>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[0.875rem] text-ink">
+                        {r.leave_type.name}
+                        <span className="ml-2 font-mono text-[0.75rem] text-muted">{r.days}d · {prettyRange(r.start_date, r.end_date)}</span>
+                      </p>
+                      {(r.reason || r.rejected_reason) && (
+                        <p className="mt-0.5 truncate text-[0.75rem] text-muted">
+                          {r.status === 'rejected' && r.rejected_reason ? `Admin: ${r.rejected_reason}` : `“${r.reason}”`}
+                        </p>
+                      )}
+                    </div>
+                    <Pill tone={STATUS_TONE[r.status] ?? 'muted'}>{r.status[0].toUpperCase() + r.status.slice(1)}</Pill>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg rounded-xl border-line bg-card">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-xl">Request leave</DialogTitle>
+            <DialogDescription>Weekly offs and holidays inside your dates don&apos;t use up your balance.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="mt-2 space-y-4">
             {submitError && (
-              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-sm text-red-600 dark:text-red-400">
-                {submitError}
-              </div>
+              <div className="rounded-[7px] border border-[#D9BFB2] bg-absent-soft px-3 py-2 text-sm text-absent">{submitError}</div>
             )}
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Leave Type</label>
-                <select
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm"
-                  value={form.leave_type_id}
-                  onChange={(e) => setForm({ ...form, leave_type_id: e.target.value })}
-                >
-                  <option value="">Select type...</option>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label>
+                <span className={labelCls}>Leave type</span>
+                <select required className={fieldCls} value={form.leave_type_id} onChange={(e) => setForm({ ...form, leave_type_id: e.target.value })}>
+                  <option value="">Select type</option>
                   {balances.map((b) => (
-                    <option key={b.leave_type.id} value={b.leave_type.id}>
-                      {b.leave_type.name} ({b.available_days}d available)
-                    </option>
+                    <option key={b.leave_type.id} value={b.leave_type.id}>{b.leave_type.name}</option>
                   ))}
                 </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Duration</label>
-                <select
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm"
-                  value={form.leave_duration}
-                  onChange={(e) => setForm({ ...form, leave_duration: e.target.value })}
-                >
+              </label>
+              <label>
+                <span className={labelCls}>Duration</span>
+                <select className={fieldCls} value={form.leave_duration} onChange={(e) => setForm({ ...form, leave_duration: e.target.value })}>
                   <option value="full">Full day</option>
                   <option value="am">Half day (morning)</option>
                   <option value="pm">Half day (afternoon)</option>
                 </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Start Date</label>
-                <input
-                  type="date"
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm"
-                  value={form.start_date}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">End Date</label>
-                <input
-                  type="date"
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm"
-                  value={form.end_date}
-                  onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                />
-              </div>
+              </label>
+              <label>
+                <span className={labelCls}>From</span>
+                <input required type="date" className={cn(fieldCls, 'font-mono')} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+              </label>
+              <label>
+                <span className={labelCls}>To</span>
+                <input type="date" min={form.start_date || undefined} className={cn(fieldCls, 'font-mono')} value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
+              </label>
             </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-foreground">Reason</label>
+            {selectedBalance && (
+              <div
+                className={cn(
+                  'flex items-center justify-between rounded-[7px] border px-3 py-2 text-[0.8125rem]',
+                  requestedDays > selectedBalance.available_days ? 'border-[#D9BFB2] bg-absent-soft text-absent' : 'border-line bg-paper/50 text-muted',
+                )}
+              >
+                <span>{requestedDays ? `Up to ${requestedDays} day${requestedDays === 1 ? '' : 's'}` : 'Pick your dates'}</span>
+                <span className="font-mono">{selectedBalance.available_days} days left</span>
+              </div>
+            )}
+            <label className="block">
+              <span className={labelCls}>Reason</span>
               <textarea
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm min-h-[80px]"
+                rows={3}
+                className="w-full rounded-[7px] border border-line bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ochre/30"
                 value={form.reason}
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                placeholder="Optional, helps your admin decide"
               />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <Button onClick={handleSubmit} disabled={submitting || !form.leave_type_id || !form.start_date}>
-                {submitting ? 'Submitting...' : 'Submit Request'}
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="rounded-[7px]" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit" className="rounded-[7px] bg-ink text-card hover:bg-ink/90" disabled={submitting || !form.leave_type_id || !form.start_date}>
+                {submitting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Send request
               </Button>
-              <Button variant="outline" onClick={() => setShowForm(false)}>Cancel</Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Balance Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <StatCard
-          title="Available"
-          value={totalAvailable}
-          desc="Days remaining"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          color="emerald"
-        />
-        <StatCard
-          title="Used"
-          value={totalUsed}
-          desc="Days taken this year"
-          icon={<Clock className="h-5 w-5" />}
-          color="blue"
-        />
-        <StatCard
-          title="Allocated"
-          value={totalAllocated}
-          desc="Total days allocated"
-          icon={<CalendarOff className="h-5 w-5" />}
-          color="amber"
-        />
-      </div>
-
-      {/* Leave Balances by Type */}
-      {balances.length > 0 && (
-        <Card className="shadow-sm border-border/50">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle>Leave Balances</CardTitle>
-            <CardDescription>Breakdown by leave type</CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Leave Type</TableHead>
-                    <TableHead className="text-right">Allocated</TableHead>
-                    <TableHead className="text-right">Used</TableHead>
-                    <TableHead className="text-right">Available</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {balances.map((b) => (
-                    <TableRow key={b.id} className="transition-colors hover:bg-muted/50">
-                      <TableCell className="font-medium">{b.leave_type.name}</TableCell>
-                      <TableCell className="text-right">{b.allocated_days}d</TableCell>
-                      <TableCell className="text-right">{b.used_days}d</TableCell>
-                      <TableCell className="text-right font-medium">
-                        <span className={b.available_days > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}>
-                          {b.available_days}d
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Leave Requests */}
-      <Card className="shadow-sm border-border/50">
-        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-border/60">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <ClipboardList className="h-5 w-5" />
-              Leave Requests
-            </CardTitle>
-            <CardDescription>
-              {requests.length} total — {pendingCount} pending
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {requests.length === 0 ? (
-            <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <ClipboardList className="h-10 w-10 text-muted-foreground/60" />
-              <div>
-                <h3 className="text-lg font-semibold">No leave requests</h3>
-                <p className="text-sm text-muted-foreground">You haven't submitted any leave requests yet.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Dates</TableHead>
-                    <TableHead className="text-center">Days</TableHead>
-                    <TableHead className="text-center">Duration</TableHead>
-                    <TableHead className="text-center">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {requests.map((r) => (
-                    <TableRow key={r.id} className="transition-colors hover:bg-muted/50">
-                      <TableCell className="font-medium">{r.leave_type.name}</TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-sm">
-                        {r.start_date}
-                        {r.end_date !== r.start_date && ` → ${r.end_date}`}
-                      </TableCell>
-                      <TableCell className="text-center">{r.days}</TableCell>
-                      <TableCell className="text-center">
-                        {r.leave_duration === 'full' ? 'Full day' : r.leave_duration.toUpperCase()}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Badge className={`${statusColor(r.status)} border-0 font-normal shadow-none`}>
-                          {r.status}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
-  );
-}
-
-function StatCard({ title, value, desc, icon, color }: {
-  title: string;
-  value: string | number;
-  desc: string;
-  icon: React.ReactNode;
-  color: 'amber' | 'emerald' | 'blue';
-}) {
-  const colorMap = {
-    amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-500/20',
-    emerald: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20',
-    blue: 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-500/20',
-  };
-
-  const colors = colorMap[color];
-
-  return (
-    <Card className="shadow-sm border-border/50">
-      <CardContent className="pt-4">
-        <div className="flex justify-between items-start mb-4">
-          <div>
-            <p className="text-muted-foreground font-medium mb-1 text-sm">{title}</p>
-            <h3 className="text-3xl font-bold text-foreground tracking-tight">{value}</h3>
-          </div>
-          <div className={`p-3 rounded-2xl border ${colors}`}>
-            {icon}
-          </div>
-        </div>
-        <p className="text-sm text-muted-foreground font-medium">{desc}</p>
-      </CardContent>
-    </Card>
   );
 }

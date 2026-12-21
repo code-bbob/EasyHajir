@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useFilters } from '@/hooks/useFilters';
@@ -43,6 +43,7 @@ type TransactionPageResponse = {
 export default function TransactionsPage() {
   const { isAuthenticated, loading: authLoading, user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { selectedBranchId, selectedDepartmentId } = useFilters();
   const { dateFormat: prefDateFormat, loading: datePrefLoading } = useDateFormatPreference();
   const initialFormat = useMemo(() => getDateFormatPreference(), []);
@@ -51,7 +52,7 @@ export default function TransactionsPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [rangeInitialized, setRangeInitialized] = useState(false);
-  const [employeeId, setEmployeeId] = useState<string>('');
+  const [employeeId, setEmployeeId] = useState<string>(() => searchParams.get('employee') ?? '');
   const [employees, setEmployees] = useState<{ id: number; name: string; employee_code: string }[]>([]);
   const [employeesLoading, setEmployeesLoading] = useState(false);
   const [data, setData] = useState<TransactionPageResponse | null>(null);

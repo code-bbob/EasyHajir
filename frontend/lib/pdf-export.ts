@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { attendanceStatusLabel } from '@/lib/report-export';
 
 type ColumnDef = {
   header: string;
@@ -247,170 +248,6 @@ export function buildMonthlySummaryPdf(
   });
 }
 
-export function buildDetailedMonthlySummaryPdf(
-  rows: any[],
-  dateRange: string,
-  filename: string,
-  reportDates: string[],
-  dateFormat: 'ad' | 'bs'
-) {
-  const formatDayLabel = (dateValue: string) => {
-    const nepaliMonths = ['Baishakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'];
-    if (dateFormat === 'bs') {
-      const parts = dateValue.split('-').map((p) => Number(p));
-      const [y, m, d] = parts;
-      if (![y, m, d].every((v) => Number.isFinite(v))) return dateValue;
-      const monthName = nepaliMonths[(m || 1) - 1] || nepaliMonths[0];
-      return `${monthName} ${d}`;
-    }
-    const date = new Date(`${dateValue}T00:00:00`);
-    if (Number.isNaN(date.getTime())) return dateValue;
-    const month = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date);
-    const day = new Intl.DateTimeFormat('en-US', { day: 'numeric' }).format(date);
-    return `${month} ${day}`;
-  };
-
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = { left: 10, right: 10, top: 14 };
-
-  let y = margin.top;
-
-  doc.setFillColor(...BRAND_COLOR);
-  doc.rect(0, 0, pageWidth, 3, 'F');
-  y += 6;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Detailed Monthly Attendance Summary', margin.left, y);
-  y += 7;
-
-  if (dateRange) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Period: ${dateRange}`, margin.left, y);
-    y += 4;
-  }
-
-  y += 1;
-  doc.setDrawColor(...BORDER_COLOR);
-  doc.setLineWidth(0.4);
-  doc.line(margin.left, y, pageWidth - margin.right, y);
-  y += 5;
-
-  // For detailed summary, we have day columns (P/A/L/E) + summary columns
-  const dayColumns: ColumnDef[] = reportDates.map((d, i) => ({
-    header: formatDayLabel(d),
-    key: `day_${i}`,
-    width: Math.max(8, Math.min(14, (pageWidth - margin.left - margin.right - 100) / reportDates.length)),
-    align: 'center' as const,
-  }));
-
-  const summaryColumns: ColumnDef[] = [
-    { header: 'Present', key: 'present', width: 18, align: 'center' },
-    { header: 'Absent', key: 'absent', width: 18, align: 'center' },
-    { header: 'Late', key: 'late', width: 16, align: 'center' },
-    { header: 'Hours', key: 'hours', width: 20, align: 'center' },
-  ];
-
-  const allColumns: ColumnDef[] = [
-    { header: 'S.N.', key: 'sn', width: 10, align: 'center' },
-    { header: 'Employee', key: 'employee', width: 50 },
-    ...dayColumns,
-    ...summaryColumns,
-  ];
-
-  const data = rows.map((item: any, index: number) => {
-    const dayValues = (item.days || []).map((day: any) => {
-      if (!day?.present) return 'A';
-      if (day.late_seconds > 0) return 'L';
-      if (day.early_seconds > 0) return 'E';
-      return 'P';
-    });
-
-    const presentDays = dayValues.filter((v: string) => v !== 'A').length;
-    const absentDays = dayValues.filter((v: string) => v === 'A').length;
-    const lateDays = item.days?.filter((d: any) => Number(d?.late_seconds || 0) > 0).length || 0;
-    const workedHours = item.days?.reduce((sum: number, d: any) => sum + Number(d?.worked_hours || 0), 0) || 0;
-
-    const row: Record<string, string> = {
-      sn: String(index + 1),
-      employee: item.employee?.name || 'Unknown',
-    };
-
-    dayValues.forEach((v: string, i: number) => {
-      row[`day_${i}`] = v;
-    });
-
-    row.present = String(presentDays);
-    row.absent = String(absentDays);
-    row.late = String(lateDays);
-    row.hours = workedHours.toFixed(2);
-
-    return row;
-  });
-
-  const head = [allColumns.map((c) => c.header)];
-  const body = data.map((row) =>
-    allColumns.map((col) => row[col.key] || '-')
-  );
-
-  let tableY = y;
-  const totalTableWidth = pageWidth - margin.left - margin.right;
-
-  autoTable(doc, {
-    head,
-    body,
-    startY: tableY,
-    margin: { left: margin.left, right: margin.right },
-    styles: {
-      fontSize: 7,
-      cellPadding: 2,
-      textColor: [30, 41, 59],
-      lineColor: [...BORDER_COLOR],
-      lineWidth: 0.2,
-      overflow: 'linebreak',
-      font: 'helvetica',
-    },
-    headStyles: {
-      fillColor: [...HEADER_COLOR],
-      textColor: [...HEADER_TEXT_COLOR],
-      fontStyle: 'bold',
-      fontSize: 6.5,
-      cellPadding: 2,
-    },
-    alternateRowStyles: {
-      fillColor: [...ALT_ROW_COLOR],
-    },
-    columnStyles: Object.fromEntries(
-      allColumns.map((col, i) => [
-        String(i),
-        { halign: col.align || 'left', cellWidth: col.width || 12 },
-      ])
-    ),
-    didDrawPage: (drawData) => {
-      const footerY = pageHeight - 8;
-      doc.setFontSize(7);
-      doc.setTextColor(148, 163, 184);
-      doc.setFont('helvetica', 'normal');
-      doc.text('EasyHajir Attendance System', margin.left, footerY);
-      doc.text(
-        `Page ${drawData.pageNumber}`,
-        pageWidth - margin.right,
-        footerY,
-        { align: 'right' }
-      );
-      doc.setFillColor(...BRAND_COLOR);
-      doc.rect(0, 0, pageWidth, 3, 'F');
-    },
-  });
-
-  doc.save(filename);
-}
-
 export function buildDailyAttendancePdf(
   rows: any[],
   dateRange: string,
@@ -584,8 +421,10 @@ export function buildStaffAttendancePdf(
     return `${(val / 60).toFixed(1)} min`;
   };
 
+  const statuses = rows.map((d) => attendanceStatusLabel(d));
   const presentCount = rows.filter((d) => Boolean(d?.present)).length;
-  const absentCount = rows.length - presentCount;
+  // Holidays, days off, leave and future days are not absences.
+  const absentCount = statuses.filter((s) => s === 'Absent').length;
   const lateCount = rows.filter((d) => Number(d?.late_seconds || 0) > 0).length;
   const totalWorked = rows.reduce((s, d) => s + Number(d?.worked_hours || 0), 0);
 
@@ -601,9 +440,9 @@ export function buildStaffAttendancePdf(
     { header: 'Worked Hrs', key: 'workedHrs', width: 26, align: 'center' },
   ];
 
-  const data = rows.map((day: any) => ({
+  const data = rows.map((day: any, i: number) => ({
     date: formatDate(day),
-    status: day.present ? 'Present' : 'Absent',
+    status: statuses[i],
     checkIn: formatTime(day.first_check_in),
     checkOut: formatTime(day.last_check_out),
     breakOut: formatBreak(day, 'break_out'),

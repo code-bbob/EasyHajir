@@ -4,18 +4,28 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { apiClient } from '@/lib/api-client';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { formatCurrency } from '@/lib/utils';
-import { Wallet, TrendingUp, TrendingDown, ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Wallet, TrendingUp, ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Banknote } from 'lucide-react';
+import {
+  EmptyState,
+  Meter,
+  PageHeader,
+  Panel,
+  Pill,
+  Ticket,
+  ledgerRow,
+  ledgerTd,
+  ledgerTh,
+  npr,
+} from '@/components/ledger';
 
 interface MonthlySummary {
   month: string;
   total_earned: number;
   total_paid: number;
+  total_deducted?: number;
   net: number;
   transaction_count: number;
 }
@@ -127,30 +137,25 @@ export default function PayrollPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-6 max-w-7xl mx-auto w-full">
-        <Skeleton className="h-10 w-1/3 mb-6" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-32 w-full" />
+      <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full space-y-6">
+        <Skeleton className="h-12 w-56" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36 w-full" />)}
         </div>
-        <Skeleton className="h-64 w-full mt-6" />
+        <Skeleton className="h-64 w-full" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center p-6 bg-white dark:bg-zinc-900/50 backdrop-blur-md rounded-xl shadow-lg border border-red-200 dark:border-red-900/50 max-w-md">
-          <h2 className="text-xl font-bold text-red-600 mb-2">Error Loading Payroll</h2>
-          <p className="text-zinc-600 dark:text-zinc-400 mb-4">{error}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-6 rounded-full transition-all duration-300"
-          >
+      <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7">
+        <div className="max-w-md rounded-xl border border-[#D9BFB2] bg-absent-soft p-5">
+          <h2 className="font-heading text-lg text-absent">Couldn&apos;t load your payroll</h2>
+          <p className="mt-1 text-sm text-[#6E3123]">{error}</p>
+          <Button className="mt-4 rounded-[7px] bg-ink text-card hover:bg-ink/90" onClick={() => window.location.reload()}>
             Retry
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -158,252 +163,197 @@ export default function PayrollPage() {
 
   if (!summaryData?.employee) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center p-6">
-          <Wallet className="h-12 w-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-4" />
-          <h2 className="text-xl font-bold text-zinc-900 dark:text-white mb-2">No Payroll Data</h2>
-          <p className="text-zinc-500">Your employee profile is not linked to a payroll account.</p>
-        </div>
+      <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7">
+        <EmptyState icon={<Wallet className="h-12 w-12" />} title="No payroll yet">
+          Your profile isn&apos;t linked to a payroll account. Ask your admin to set your salary.
+        </EmptyState>
       </div>
     );
   }
 
+  const emp = summaryData.employee;
+  const latest = monthlySummary[0];
+  const rateLabel =
+    emp.salary_type === 'hourly'
+      ? `${npr(emp.hourly_rate)}/hr`
+      : emp.monthly_salary != null ? `${npr(emp.monthly_salary)}/mo` : 'Not set';
+  const txKind = (tx: Transaction) => {
+    if (tx.amount < 0 && tx.monthly_salary) return { tone: 'absent' as const, label: 'Deduction' };
+    if (tx.amount < 0) return { tone: 'ink' as const, label: 'Payment' };
+    if (tx.monthly_salary) return { tone: 'present' as const, label: 'Salary' };
+    if (tx.daily_salary) return { tone: 'ochre' as const, label: 'Daily pay' };
+    return { tone: 'muted' as const, label: 'Credit' };
+  };
+
   return (
-    <div className="flex-1 py-8 px-4 sm:px-6 lg:px-8 space-y-8 w-full">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
-            My Payroll
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Payroll overview for {summaryData.employee.name}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {summaryData.employee.salary_type === 'hourly' && (
-            <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0 text-sm px-3 py-1">
-              Hourly — Rs. {summaryData.employee.hourly_rate || 0}/hr
-            </Badge>
-          )}
-          {summaryData.employee.salary_type !== 'hourly' && summaryData.employee.monthly_salary != null && (
-            <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0 text-sm px-3 py-1">
-              {summaryData.employee.salary_type === 'daily_by_presence' ? 'By presence' : 'Monthly'} — Rs. {summaryData.employee.monthly_salary}
-            </Badge>
-          )}
-        </div>
+    <div className="flex-1 px-4 sm:px-6 lg:px-10 py-7 w-full">
+      <PageHeader
+        title="My Payroll"
+        eyebrow={`Pay ledger — ${emp.name} · ${emp.employee_code}`}
+        actions={<Pill tone="ochre">{emp.salary_type === 'hourly' ? 'Hourly' : emp.salary_type === 'daily_by_presence' ? 'By presence' : 'Monthly'} · {rateLabel}</Pill>}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-9">
+        <Ticket
+          compact
+          label="Balance due to you"
+          value={npr(summaryData.current_due)}
+          meta={summaryData.current_due >= 0 ? 'Earned but not yet paid' : 'Paid in advance'}
+          foot="NO. 001 — BALANCE"
+          icon={<Wallet className="size-[15px]" />}
+          iconBg="var(--ochre-soft)"
+          iconColor="var(--ochre)"
+          valueColor={summaryData.current_due >= 0 ? 'text-ink' : 'text-absent'}
+        />
+        <Ticket
+          compact
+          label="Earned this month"
+          value={npr(latest?.total_earned)}
+          meta={latest ? `${latest.month}${latest.total_deducted ? ` · after ${npr(latest.total_deducted)} absence deduction` : ''}` : 'No activity yet'}
+          foot="NO. 002 — EARNED"
+          icon={<TrendingUp className="size-[15px]" />}
+          iconBg="var(--present-soft)"
+          iconColor="var(--present)"
+          valueColor="text-present"
+        />
+        <Ticket
+          compact
+          label="Paid this month"
+          value={npr(latest?.total_paid)}
+          meta={latest?.month ?? 'No payments yet'}
+          foot="NO. 003 — PAID OUT"
+          icon={<ArrowUpRight className="size-[15px]" />}
+          iconBg="#EEF0F3"
+          iconColor="var(--ink)"
+        />
+        <Ticket
+          compact
+          label="Salary"
+          value={rateLabel}
+          meta={emp.salary_type === 'hourly' ? 'Paid daily from attendance' : 'Absent days are deducted'}
+          foot="NO. 004 — RATE"
+          icon={<Banknote className="size-[15px]" />}
+          iconBg="#EEF0F3"
+          iconColor="var(--ink)"
+        />
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <StatCard
-          title="Current Due"
-          value={formatCurrency(summaryData.current_due)}
-          desc="Outstanding balance"
-          icon={<Wallet className="h-5 w-5" />}
-          color="amber"
-        />
-        <StatCard
-          title="This Month Earned"
-          value={formatCurrency(monthlySummary[0]?.total_earned)}
-          desc={monthlySummary[0]?.month || 'No data'}
-          icon={<TrendingUp className="h-5 w-5" />}
-          color="emerald"
-        />
-        <StatCard
-          title="This Month Paid"
-          value={formatCurrency(monthlySummary[0]?.total_paid)}
-          desc={monthlySummary[0]?.month || 'No data'}
-          icon={<TrendingDown className="h-5 w-5" />}
-          color="blue"
-        />
-      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-5">
+        <Panel title="Monthly statements" subtitle="Pick a month to see its transactions">
+          {monthlySummary.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted">No statements yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {monthlySummary.map((m) => {
+                const on = selectedMonth === m.month;
+                return (
+                  <li key={m.month}>
+                    <button
+                      onClick={() => { setSelectedMonth(on ? '' : m.month); setTxPage(1); }}
+                      className={cn(
+                        'w-full rounded-[10px] border px-4 py-3 text-left transition-colors',
+                        on ? 'border-ochre bg-ochre-soft/50' : 'border-line bg-card hover:border-ochre/40',
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between">
+                        <span className="font-mono text-[0.75rem] uppercase tracking-[0.06em] text-ink">{m.month}</span>
+                        <span className="font-mono text-[0.9375rem] font-semibold text-ink">{npr(m.net)}</span>
+                      </div>
+                      <div className="mt-2">
+                        <Meter value={m.total_paid} max={Math.max(m.total_earned, 1)} tone="present" />
+                      </div>
+                      <div className="mt-1.5 flex justify-between gap-2 font-mono text-[0.6875rem] text-muted">
+                        <span>earned {npr(m.total_earned)}</span>
+                        <span>paid {npr(m.total_paid)}</span>
+                      </div>
+                      {m.total_deducted ? (
+                        <p className="mt-0.5 font-mono text-[0.6875rem] text-absent">incl. −{npr(m.total_deducted)} for absences</p>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
 
-      {/* Monthly Summary Cards */}
-      {monthlySummary.length > 0 && (
-        <div>
-          <h2 className="text-xl font-bold text-foreground mb-4">Monthly Breakdown</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {monthlySummary.map((m) => (
-              <button
-                key={m.month}
-                onClick={() => {
-                  setSelectedMonth(selectedMonth === m.month ? '' : m.month);
-                  setTxPage(1);
-                }}
-                className={`text-left p-4 rounded-xl border transition-all ${
-                  selectedMonth === m.month
-                    ? 'border-amber-400 bg-amber-50 dark:bg-amber-500/10 dark:border-amber-500/30'
-                    : 'border-border bg-card hover:border-border/80'
-                }`}
-              >
-                <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-2">
-                  {m.month}
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Earned</span>
-                    <span className="font-medium text-emerald-600 dark:text-emerald-400">{formatCurrency(m.total_earned)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Paid</span>
-                    <span className="font-medium text-blue-600 dark:text-blue-400">{formatCurrency(m.total_paid)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm border-t border-border pt-1 mt-1">
-                    <span className="text-muted-foreground">Net</span>
-                    <span className="font-semibold text-foreground">{formatCurrency(m.net)}</span>
-                  </div>
-                </div>
-                <div className="text-xs text-muted-foreground mt-2">{m.transaction_count} transactions</div>
+        <Panel
+          title="Transactions"
+          subtitle={`${currentMonthLabel} · ${txData?.count || 0} entries`}
+          action={
+            selectedMonth ? (
+              <button onClick={() => { setSelectedMonth(''); setTxPage(1); }} className="font-mono text-[0.6875rem] text-ochre hover:underline">
+                Show all months
               </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Transactions Table */}
-      <Card className="shadow-sm border-border/50">
-        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-border/60">
-          <div>
-            <CardTitle>Transaction History</CardTitle>
-            <CardDescription>
-              {currentMonthLabel} — {txData?.count || 0} transactions
-            </CardDescription>
-          </div>
-          {selectedMonth && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => { setSelectedMonth(''); setTxPage(1); }}
-            >
-              Clear Filter
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent className="p-0">
+            ) : undefined
+          }
+        >
           {txLoading ? (
-            <div className="space-y-2 p-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+            <div className="space-y-2">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
             </div>
           ) : transactions.length === 0 ? (
-            <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <Wallet className="h-10 w-10 text-muted-foreground/60" />
-              <div>
-                <h3 className="text-lg font-semibold">No transactions found</h3>
-                <p className="text-sm text-muted-foreground">
-                  {selectedMonth ? 'No transactions for this month.' : 'No payroll transactions yet.'}
-                </p>
-              </div>
-            </div>
+            <EmptyState icon={<Wallet className="h-10 w-10" />} title="No transactions">
+              {selectedMonth ? 'Nothing was posted in this month.' : 'Your salary entries will appear here.'}
+            </EmptyState>
           ) : (
-            <div className="space-y-4">
-              <div className="overflow-x-auto px-2">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">Balance</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {transactions.map((tx) => (
-                      <TableRow key={tx.id} className="transition-colors hover:bg-muted/50">
-                        <TableCell className="whitespace-nowrap font-medium">
-                          {tx.date_bs || tx.date_ad || tx.date}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {tx.desc || (tx.daily_salary ? 'Daily salary' : '—')}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <span className={`inline-flex items-center gap-1 font-medium ${
-                            tx.amount > 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-blue-600 dark:text-blue-400'
-                          }`}>
-                            {tx.amount > 0 ? (
-                              <ArrowDownLeft className="h-3.5 w-3.5" />
-                            ) : (
-                              <ArrowUpRight className="h-3.5 w-3.5" />
-                            )}
-                            {formatCurrency(Math.abs(tx.amount))}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
-                          {tx.running_balance != null ? formatCurrency(tx.running_balance) : '—'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full border-separate border-spacing-0">
+                  <thead>
+                    <tr>
+                      <th className={ledgerTh}>Date</th>
+                      <th className={ledgerTh}>Entry</th>
+                      <th className={cn(ledgerTh, 'text-right')}>Amount</th>
+                      <th className={cn(ledgerTh, 'text-right')}>Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transactions.map((tx) => {
+                      const kind = txKind(tx);
+                      return (
+                        <tr key={tx.id} className={ledgerRow}>
+                          <td className={cn(ledgerTd, 'font-mono text-[0.8125rem]')}>
+                            {tx.date_bs || tx.date_ad || tx.date}
+                            {tx.date_bs && tx.date_ad && <span className="block text-[0.6875rem] text-muted">{tx.date_ad}</span>}
+                          </td>
+                          <td className={cn(ledgerTd, 'whitespace-normal')}>
+                            <Pill tone={kind.tone}>{kind.label}</Pill>
+                            <p className="mt-1 text-[0.8125rem] text-muted">{tx.desc || '—'}</p>
+                          </td>
+                          <td className={cn(ledgerTd, 'text-right font-mono', tx.amount >= 0 ? 'text-present' : 'text-absent')}>
+                            <span className="inline-flex items-center gap-1">
+                              {tx.amount >= 0 ? <ArrowDownLeft className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+                              {npr(Math.abs(tx.amount), { decimals: true })}
+                            </span>
+                          </td>
+                          <td className={cn(ledgerTd, 'text-right font-mono text-ink')}>
+                            {tx.running_balance != null ? npr(tx.running_balance, { decimals: true }) : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-
-              <div className="flex items-center justify-between gap-4 border-t border-border/60 px-6 py-4">
-                <div className="text-sm text-muted-foreground">
-                  {txData?.count ? `Showing ${transactions.length} of ${txData.count}` : `${transactions.length} results`}
-                </div>
+              <div className="mt-4 flex items-center justify-between">
+                <span className="font-mono text-[0.6875rem] text-muted">
+                  {txData?.count ? `${transactions.length} of ${txData.count}` : `${transactions.length} entries`}
+                </span>
                 <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTxPage((p) => Math.max(p - 1, 1))}
-                    disabled={txPage === 1 || txLoading}
-                  >
+                  <Button variant="outline" size="sm" className="rounded-[7px]" onClick={() => setTxPage((p) => Math.max(p - 1, 1))} disabled={txPage === 1 || txLoading} aria-label="Previous page">
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
-                  <span className="text-sm font-medium">
-                    {txPage} / {totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTxPage((p) => Math.min(p + 1, totalPages))}
-                    disabled={txPage === totalPages || txLoading}
-                  >
+                  <span className="font-mono text-xs text-ink">{txPage} / {totalPages}</span>
+                  <Button variant="outline" size="sm" className="rounded-[7px]" onClick={() => setTxPage((p) => Math.min(p + 1, totalPages))} disabled={txPage === totalPages || txLoading} aria-label="Next page">
                     <ChevronRight className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
-            </div>
+            </>
           )}
-        </CardContent>
-      </Card>
+        </Panel>
+      </div>
     </div>
-  );
-}
-
-function StatCard({ title, value, desc, icon, color }: {
-  title: string;
-  value: string | number;
-  desc: string;
-  icon: React.ReactNode;
-  color: 'amber' | 'emerald' | 'blue';
-}) {
-  const colorMap = {
-    amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-500/20',
-    emerald: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20',
-    blue: 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-500/20',
-  };
-
-  const colors = colorMap[color];
-
-  return (
-    <Card className="shadow-sm border-border/50">
-      <CardContent className="pt-4">
-        <div className="flex justify-between items-start mb-4">
-          <div>
-            <p className="text-muted-foreground font-medium mb-1 text-sm">{title}</p>
-            <h3 className="text-3xl font-bold text-foreground tracking-tight">{value}</h3>
-          </div>
-          <div className={`p-3 rounded-2xl border ${colors}`}>
-            {icon}
-          </div>
-        </div>
-        <p className="text-sm text-muted-foreground font-medium">{desc}</p>
-      </CardContent>
-    </Card>
   );
 }

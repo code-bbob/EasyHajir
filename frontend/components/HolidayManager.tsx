@@ -84,6 +84,20 @@ export function HolidayManager() {
   const [formName, setFormName] = useState('');
   const [formRepeats, setFormRepeats] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [payNotice, setPayNotice] = useState<string | null>(null);
+
+  /** Summarise the server's automatic update of already-posted pay. */
+  const notePayResync = (resync?: { daily_updated?: number; months_reposted?: number; error?: string } | null) => {
+    if (!resync) return setPayNotice(null);
+    if (resync.error) {
+      setPayNotice(null);
+      return setError(resync.error);
+    }
+    const parts = [];
+    if (resync.months_reposted) parts.push(`${resync.months_reposted} posted monthly salar${resync.months_reposted === 1 ? 'y' : 'ies'}`);
+    if (resync.daily_updated) parts.push(`${resync.daily_updated} daily pay entr${resync.daily_updated === 1 ? 'y' : 'ies'}`);
+    setPayNotice(parts.length ? `Updated ${parts.join(' and ')} to match the new calendar.` : null);
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -236,6 +250,7 @@ export function HolidayManager() {
         repeats_yearly: formRepeats,
       });
       setHolidays((prev) => [...prev, res.holiday]);
+      notePayResync(res.payroll_resync);
       setAddDate(null);
       setFormName('');
       setFormRepeats(false);
@@ -248,7 +263,8 @@ export function HolidayManager() {
 
   const deleteHoliday = async (id: number) => {
     try {
-      await apiClient.enterprise.holidays.delete(id);
+      const res = await apiClient.enterprise.holidays.delete(id);
+      notePayResync(res?.payroll_resync);
       setHolidays((prev) => prev.filter((h) => h.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete holiday');
@@ -343,6 +359,14 @@ export function HolidayManager() {
         {error && (
           <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
+          </div>
+        )}
+        {payNotice && (
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <span>{payNotice}</span>
+            <button type="button" className="text-emerald-700 hover:underline" onClick={() => setPayNotice(null)}>
+              Dismiss
+            </button>
           </div>
         )}
 

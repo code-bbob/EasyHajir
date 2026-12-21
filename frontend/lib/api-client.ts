@@ -103,6 +103,67 @@ async function refreshAccessToken(): Promise<string | null> {
   return null;
 }
 
+export type PayrollPreviewRow = {
+  employee_id: number;
+  employee_name: string;
+  employee_code: string;
+  branch: string | null;
+  department: string | null;
+  salary_type: 'fixed_monthly' | 'daily_by_presence' | 'hourly' | string;
+  due: number;
+  status: 'ready' | 'posted' | 'missing_salary' | 'auto';
+  working_days: number;
+  present_days: number;
+  net: number;
+  // salaried
+  monthly_salary?: number;
+  paid_leave_days?: number;
+  absent_days?: number;
+  upcoming_days?: number;
+  per_day_rate?: number;
+  deduction?: number;
+  deduction_method?: 'absent_days' | 'hourly_rate';
+  absence_deduction?: number;
+  // salaried, hourly-rate deduction only
+  paid_half_leave_days?: number;
+  working_days_basis?: number;
+  working_days_basis_mode?: 'auto' | 'manual';
+  shift_minutes?: number;
+  per_hour_rate?: number;
+  short_minutes?: number;
+  short_days?: Array<{ date: string; short_minutes: number }>;
+  grace_minutes?: number;
+  grace_mode?: 'default' | 'custom';
+  charged_short_minutes?: number;
+  shortfall_deduction?: number;
+  incomplete_days?: string[];
+  capped?: boolean;
+  // hourly
+  hourly_rate?: number | null;
+  overtime_rate?: number | null;
+  earned?: number;
+};
+
+export type PayrollPreview = {
+  year: number;
+  month: number;
+  date_format: 'ad' | 'bs';
+  label: string;
+  period_start: string;
+  period_end: string;
+  totals: {
+    gross: number;
+    deductions: number;
+    net: number;
+    hourly_earned: number;
+    posted: number;
+    ready: number;
+    missing_salary: number;
+    employees: number;
+  };
+  rows: PayrollPreviewRow[];
+};
+
 export interface ApiResponse<T> {
   data?: T;
   error?: string;
@@ -248,6 +309,99 @@ export interface EnterpriseBranchDepartment {
   contact_email?: string | null;
   contact_phone?: string | null;
   created_at?: string;
+}
+
+export interface ManualPunchResponse {
+  message: string;
+  date: string;
+  created_count: number;
+  /** Id shared by every punch this request created; pass to undoManualPunches. */
+  batch: string | null;
+  event_ids: number[];
+  skipped_count: number;
+  results: Array<{
+    employee_id: number;
+    name: string;
+    created: Array<{ event: 'check_in' | 'check_out'; time: string }>;
+    skipped: Array<{ event: 'check_in' | 'check_out'; reason: string }>;
+  }>;
+}
+
+export interface ManualPunchItem {
+  id: number;
+  employee: { id: number; name: string; employee_code: string; department: string | null };
+  event_type: number;
+  event_label: string;
+  event_time: string;
+  date_ad: string;
+  date_bs: string | null;
+  note: string;
+  bulk: boolean;
+  batch: string | null;
+  posted_by: string | null;
+}
+
+export interface ManualPunchListResponse {
+  start_date: string;
+  end_date: string;
+  count: number;
+  truncated: boolean;
+  results: ManualPunchItem[];
+}
+
+/** Day status codes: P present, A absent, W weekend, H holiday, L leave, HL half leave, '' future. */
+export type RegisterStatus = 'P' | 'A' | 'W' | 'H' | 'L' | 'HL' | '';
+
+export interface RegisterDay {
+  date_ad: string;
+  date_bs: string | null;
+  status: RegisterStatus;
+  remark: string;
+  is_working_day: boolean;
+  holiday: string | null;
+  leave: 'full' | 'am' | 'pm' | null;
+  planned_in: string | null;
+  planned_out: string | null;
+  planned_minutes: number;
+  check_in: string | null;
+  check_out: string | null;
+  break_out: string | null;
+  break_in: string | null;
+  worked_minutes: number;
+  ot_minutes: number;
+  late_in_minutes: number;
+  late_out_minutes: number;
+  early_in_minutes: number;
+  early_out_minutes: number;
+}
+
+export interface RegisterEmployee {
+  employee: { id: number; name: string; employee_code: string; department: string | null; branch: string | null };
+  days: RegisterDay[];
+  totals: {
+    present: number;
+    absent: number;
+    weekend: number;
+    holiday: number;
+    leave: number;
+    planned_minutes: number;
+    worked_minutes: number;
+    ot_minutes: number;
+    late_count: number;
+    late_in_minutes: number;
+    early_out_minutes: number;
+  };
+}
+
+export interface AttendanceRegister {
+  enterprise: { id: number; name: string };
+  start_date: string;
+  end_date: string;
+  start_date_bs: string | null;
+  end_date_bs: string | null;
+  generated_at: string;
+  days: Array<{ date_ad: string; date_bs: string | null; weekday: string }>;
+  employees: RegisterEmployee[];
 }
 
 export interface AttendanceRowWithLateness extends AttendanceRow {
@@ -524,6 +678,54 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    // Bulk manual punch: mark check-in/out for many employees on one day
+    // (e.g. when the biometric device is down).
+    manualPunch: (data: {
+      employee_ids: number[];
+      date: string; // AD YYYY-MM-DD
+      check_in?: string | null; // HH:MM
+      check_out?: string | null; // HH:MM
+      use_schedule?: boolean;
+      include_check_in?: boolean;
+      include_check_out?: boolean;
+      skip_existing?: boolean;
+      note?: string;
+    }) =>
+      this.request<ManualPunchResponse>('/attendance/api/attendance/manual-punch/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    listManualPunches: (options: { startDate?: string; endDate?: string; employeeId?: number | null } = {}) => {
+      const params = new URLSearchParams();
+      if (options.startDate) params.append('start_date', options.startDate);
+      if (options.endDate) params.append('end_date', options.endDate);
+      if (options.employeeId) params.append('employee_id', String(options.employeeId));
+      const qs = params.toString();
+      return this.request<ManualPunchListResponse>(`/attendance/api/attendance/manual-punches/${qs ? `?${qs}` : ''}`);
+    },
+    /** Undo manual punches by id (e.g. the ones just entered) or a whole bulk batch. */
+    undoManualPunches: (data: { event_ids?: number[]; batch?: string }) =>
+      this.request<{ message: string; deleted_count: number }>('/attendance/api/attendance/manual-punches/undo/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    deleteManualPunch: (eventId: number) =>
+      this.request<{ message: string }>(`/attendance/api/attendance/manual-punches/${eventId}/`, {
+        method: 'DELETE',
+      }),
+    getRegister: (options: {
+      startDate: string; // AD YYYY-MM-DD
+      endDate: string; // AD YYYY-MM-DD
+      branchId?: number | null;
+      departmentId?: number | null;
+      employeeId?: number | null;
+    }) => {
+      const params = new URLSearchParams({ start_date: options.startDate, end_date: options.endDate });
+      if (options.branchId) params.append('branch_id', String(options.branchId));
+      if (options.departmentId) params.append('department_id', String(options.departmentId));
+      if (options.employeeId) params.append('employee_id', String(options.employeeId));
+      return this.request<AttendanceRegister>(`/attendance/api/reports/attendance-register/?${params.toString()}`);
+    },
   };
 
   // Employee transaction / statement endpoints
@@ -563,11 +765,50 @@ class ApiClient {
       this.request<any>(`/transaction/api/transactions/${id}/`, {
         method: 'DELETE',
       }),
-    postMonthlySalary: (data: { year: number; month: number; date_format?: string; employee_id?: number }) =>
+    previewMonthlySalary: (options: {
+      year: number;
+      month: number;
+      dateFormat?: 'ad' | 'bs';
+      branchId?: number | null;
+      departmentId?: number | null;
+    }) => {
+      const params = new URLSearchParams({ year: String(options.year), month: String(options.month) });
+      if (options.dateFormat) params.append('date_format', options.dateFormat);
+      if (options.branchId) params.append('branch_id', String(options.branchId));
+      if (options.departmentId) params.append('department_id', String(options.departmentId));
+      return this.request<PayrollPreview>(`/transaction/api/salary/preview/?${params.toString()}`);
+    },
+    /**
+     * Post a month's salaries. employee_id = one person (re-posts if already
+     * posted); branch_id / department_id narrow a bulk run; only_unposted skips
+     * anyone already posted so their entries are left exactly as they are.
+     */
+    postMonthlySalary: (data: {
+      year: number;
+      month: number;
+      date_format?: string;
+      employee_id?: number;
+      branch_id?: string | number | null;
+      department_id?: string | number | null;
+      only_unposted?: boolean;
+    }) =>
       this.request<any>('/transaction/api/salary/post-monthly/', {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    /** Undo a monthly run: removes that month's salary + deduction entries and restores dues. */
+    unpostMonthlySalary: (data: {
+      year: number;
+      month: number;
+      date_format?: string;
+      employee_id?: number;
+      branch_id?: string | number | null;
+      department_id?: string | number | null;
+    }) =>
+      this.request<{ label: string; unposted_employees: number; removed_transactions: number; reversed_amount: number }>(
+        '/transaction/api/salary/unpost-monthly/',
+        { method: 'POST', body: JSON.stringify(data) },
+      ),
   };
 
   // Device endpoints

@@ -1,6 +1,7 @@
 """Holiday and working-day calendar endpoints for an enterprise."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 
 from rest_framework.permissions import IsAuthenticated
@@ -18,6 +19,21 @@ from attendance.models import Holiday
 from attendance.date_utils import ad_to_bs, format_bs_date
 
 from .permissions import IsAdminRole
+
+logger = logging.getLogger(__name__)
+
+
+def _resync_pay(enterprise, dates) -> dict | None:
+    """Bring already-posted pay in line after a holiday change (see
+    transaction.services.resync_posted_pay_for_dates). Never fails the
+    holiday request itself."""
+    from transaction.services import resync_posted_pay_for_dates
+
+    try:
+        return resync_posted_pay_for_dates(enterprise, dates)
+    except Exception:
+        logger.exception('Failed to re-sync posted pay after holiday change')
+        return {'error': 'Holiday saved, but posted pay could not be updated automatically. Re-post payroll.'}
 
 
 def _resolve_user_enterprise(user):
@@ -102,7 +118,10 @@ class HolidayListAPIView(APIView):
             holiday_type=holiday_type,
             repeats_yearly=repeats_yearly,
         )
-        return Response({'holiday': _serialize_holiday(holiday)}, status=HTTP_201_CREATED)
+        from transaction.services import holiday_affected_dates
+
+        resync = _resync_pay(enterprise, holiday_affected_dates(holiday, enterprise))
+        return Response({'holiday': _serialize_holiday(holiday), 'payroll_resync': resync}, status=HTTP_201_CREATED)
 
 
 class HolidayDetailAPIView(APIView):
@@ -121,6 +140,10 @@ class HolidayDetailAPIView(APIView):
         holiday, error = self._get_holiday(request, holiday_id)
         if error:
             return error
+        from transaction.services import holiday_affected_dates
+
+        before = holiday_affected_dates(holiday, holiday.enterprise)
+        before_key = (holiday.date, holiday.repeats_yearly)
 
         name = request.data.get('name')
         raw_date = request.data.get('date')
@@ -139,14 +162,25 @@ class HolidayDetailAPIView(APIView):
             holiday.repeats_yearly = bool(request.data.get('repeats_yearly', False))
 
         holiday.save()
-        return Response({'holiday': _serialize_holiday(holiday)})
+        resync = None
+        if (holiday.date, holiday.repeats_yearly) != before_key:  # a rename alone changes no pay
+            resync = _resync_pay(holiday.enterprise, before | holiday_affected_dates(holiday, holiday.enterprise))
+        return Response({'holiday': _serialize_holiday(holiday), 'payroll_resync': resync})
 
     def delete(self, request, holiday_id):
         holiday, error = self._get_holiday(request, holiday_id)
         if error:
             return error
+        from transaction.services import holiday_affected_dates
+
+        enterprise = holiday.enterprise
+        dates = holiday_affected_dates(holiday, enterprise)
         holiday.delete()
-        return Response({'message': 'Holiday deleted successfully'}, status=HTTP_200_OK)
+        resync = _resync_pay(enterprise, dates)
+        return Response(
+            {'message': 'Holiday deleted successfully', 'payroll_resync': resync},
+            status=HTTP_200_OK,
+        )
 
 
 class WorkingDaysAPIView(APIView):

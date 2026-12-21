@@ -146,6 +146,43 @@ class Employee(models.Model):
         blank=True,
         help_text='Monthly salary amount for fixed_monthly or daily_by_presence modes.',
     )
+    # How absences / short hours are deducted from a monthly salary.
+    DEDUCTION_ABSENT_DAYS = 'absent_days'
+    DEDUCTION_HOURLY_RATE = 'hourly_rate'
+    DEDUCTION_METHOD_CHOICES = [
+        (DEDUCTION_ABSENT_DAYS, 'Per absent day'),
+        (DEDUCTION_HOURLY_RATE, 'Hourly rate deduction'),
+    ]
+    deduction_method = models.CharField(
+        max_length=20,
+        choices=DEDUCTION_METHOD_CHOICES,
+        default=DEDUCTION_HOURLY_RATE,
+        help_text=(
+            'absent_days = salary / working days per absent day. hourly_rate = also deducts '
+            'time short of the arrival-departure shift at salary / working days / shift hours per hour.'
+        ),
+    )
+    DEDUCTION_DAYS_AUTO = 'auto'
+    DEDUCTION_DAYS_MANUAL = 'manual'
+    deduction_working_days_mode = models.CharField(
+        max_length=10,
+        choices=[(DEDUCTION_DAYS_AUTO, 'Auto (working days in the month)'), (DEDUCTION_DAYS_MANUAL, 'Entered value')],
+        default=DEDUCTION_DAYS_AUTO,
+        help_text='Working-days divisor for hourly_rate deductions.',
+    )
+    deduction_working_days = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text='Divisor used when deduction_working_days_mode is manual (1-31).',
+    )
+    deduction_grace_hours = models.FloatField(
+        null=True,
+        blank=True,
+        help_text=(
+            'Short hours allowed per month before hourly_rate deduction applies; only the '
+            'hours beyond it are deducted. Empty = one day (the arrival-departure shift).'
+        ),
+    )
 
     class Meta:
         ordering = ['name', 'employee_code']

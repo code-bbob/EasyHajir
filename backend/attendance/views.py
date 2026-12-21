@@ -28,6 +28,7 @@ from .services import (
     parse_event_code,
     register_biometric_device,
     record_device_event,
+    delete_attendance_event,
     resolve_employee,
     get_late_arrivals,
     get_early_departures,
@@ -216,6 +217,8 @@ class DashboardAPIView(APIView):
 
     Notes:
     - Requires authentication. Admins (is_staff) can see the full dashboard.
+    - ``attendance_date`` (+ ``date_format`` 'ad'|'bs') selects the day; rows,
+      stats and day_info all describe that day. Defaults to today.
     """
     permission_classes = [IsAuthenticated, IsAdminRole]
     pagination_class = DefaultPagination
@@ -238,6 +241,14 @@ class DashboardAPIView(APIView):
         if department_id and not Department.objects.filter(id=department_id, enterprise=enterprise).exists():
             return Response({'error': 'Department not found for your enterprise'}, status=404)
 
+        attendance_date = _parse_date_param(
+            request.query_params.get('attendance_date'),
+            date_format=request.query_params.get('date_format'),
+        )
+        if request.query_params.get('attendance_date') and attendance_date is None:
+            return Response({'error': 'Invalid attendance_date'}, status=400)
+        attendance_date = attendance_date or timezone.localdate()
+
         paginator = self.pagination_class()
         employees = get_filtered_employees_queryset(
             branch_id=branch_id,
@@ -247,18 +258,18 @@ class DashboardAPIView(APIView):
         page_employees = paginator.paginate_queryset(employees, request, view=self)
         page_rows = build_dashboard_rows_for_employees(
             page_employees,
-            attendance_date=timezone.localdate(),
+            attendance_date=attendance_date,
         )
         serialized_rows = [_serialize_attendance_row(row) for row in page_rows]
-        day_info = _day_info_for_enterprise(enterprise, timezone.localdate())
+        day_info = _day_info_for_enterprise(enterprise, attendance_date)
         return Response({
             'attendance_rows': serialized_rows,
-            'attendance_date': str(timezone.localdate()),
-            'attendance_date_ad': _format_ad_bs(timezone.localdate())[0],
-            'attendance_date_bs': _format_ad_bs(timezone.localdate())[1],
+            'attendance_date': str(attendance_date),
+            'attendance_date_ad': _format_ad_bs(attendance_date)[0],
+            'attendance_date_bs': _format_ad_bs(attendance_date)[1],
             'day_info': day_info,
             'stats': build_dashboard_stats_fast(
-                attendance_date=timezone.localdate(),
+                attendance_date=attendance_date,
                 branch_id=branch_id,
                 department_id=department_id,
                 enterprise_id=enterprise.id,
@@ -933,6 +944,317 @@ class ManualAttendanceEventAPIView(APIView):
             'attendance_date': str(attendance_date),
             'attendance_date_bs': str(summary.attendance_date_bs) if summary.attendance_date_bs else None,
             'summary': _serialize_summary_min(summary),
+        })
+
+
+def _truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _parse_clock_time(value):
+    """Parse 'HH:MM' or 'HH:MM:SS' into a datetime.time, or None if blank/invalid."""
+    if value in (None, ''):
+        return None
+    raw = str(value).strip()
+    for fmt in ('%H:%M', '%H:%M:%S'):
+        try:
+            return datetime.strptime(raw, fmt).time()
+        except ValueError:
+            continue
+    raise ValueError(raw)
+
+
+class ManualPunchAPIView(APIView):
+    """Admin endpoint to mark attendance for many employees at once.
+
+    Meant for when the biometric device is down: the admin picks a day, the
+    employees, and the check-in / check-out times, and a CHECK_IN and/or
+    CHECK_OUT event is recorded for each employee through the normal pipeline
+    (summaries, payroll transactions and SSE all update as usual).
+
+    POST body:
+    - employee_ids: list of employee ids (must belong to the admin's enterprise)
+    - date: AD date 'YYYY-MM-DD' (BS accepted when date_format='bs'); defaults to today
+    - check_in: 'HH:MM' (optional)
+    - check_out: 'HH:MM' (optional)
+    - use_schedule: if true, each employee's own arrival/departure time is used
+      in place of check_in / check_out (only for the punches being recorded:
+      include_check_in / include_check_out pick which ones, both default true)
+    - skip_existing: default true; don't add a check-in (check-out) for an
+      employee who already has one on that day, so device punches that did get
+      through are not duplicated
+    - note: optional free-text reason, stored on the event
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    MAX_EMPLOYEES = 1000
+
+    def post(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        raw_ids = request.data.get('employee_ids')
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response({'error': 'employee_ids must be a non-empty list'}, status=400)
+        employee_ids = {_parse_optional_int(value) for value in raw_ids}
+        if None in employee_ids:
+            return Response({'error': 'employee_ids must contain only integer ids'}, status=400)
+        if len(employee_ids) > self.MAX_EMPLOYEES:
+            return Response({'error': f'At most {self.MAX_EMPLOYEES} employees per request'}, status=400)
+
+        employees = list(
+            Employee.objects.filter(id__in=employee_ids, enterprise=enterprise).order_by('name', 'id')
+        )
+        missing = employee_ids - {employee.id for employee in employees}
+        if missing:
+            return Response(
+                {'error': 'Some employees were not found for your enterprise', 'missing_ids': sorted(missing)},
+                status=404,
+            )
+
+        raw_date = request.data.get('date')
+        punch_date = _parse_date_param(raw_date, date_format=request.data.get('date_format')) if raw_date else timezone.localdate()
+        if punch_date is None:
+            return Response({'error': 'Invalid date'}, status=400)
+        if punch_date > timezone.localdate():
+            return Response({'error': 'Cannot mark attendance for a future date'}, status=400)
+
+        use_schedule = _truthy(request.data.get('use_schedule'))
+        include_check_in = _truthy(request.data.get('include_check_in', True))
+        include_check_out = _truthy(request.data.get('include_check_out', True))
+        skip_existing = _truthy(request.data.get('skip_existing', True))
+        note = str(request.data.get('note') or '').strip()[:500]
+
+        try:
+            check_in = _parse_clock_time(request.data.get('check_in'))
+            check_out = _parse_clock_time(request.data.get('check_out'))
+        except ValueError as exc:
+            return Response({'error': f'Invalid time "{exc}", expected HH:MM'}, status=400)
+
+        if not use_schedule:
+            include_check_in = include_check_in and check_in is not None
+            include_check_out = include_check_out and check_out is not None
+            if check_in and check_out and include_check_in and include_check_out and check_out <= check_in:
+                return Response({'error': 'Check-out must be after check-in'}, status=400)
+        if not (include_check_in or include_check_out):
+            return Response({'error': 'Provide a check-in and/or check-out time'}, status=400)
+
+        tz = timezone.get_current_timezone()
+        now = timezone.now()
+
+        def _at(clock):
+            return timezone.make_aware(datetime.combine(punch_date, clock), tz)
+
+        existing = {}
+        if skip_existing:
+            for employee_id, event_type in AttendanceEvent.objects.filter(
+                employee__in=employees,
+                event_time__date=punch_date,
+                event_type__in=[AttendanceEvent.CHECK_IN, AttendanceEvent.CHECK_OUT],
+            ).values_list('employee_id', 'event_type'):
+                existing.setdefault(employee_id, set()).add(event_type)
+
+        import uuid
+
+        batch_id = uuid.uuid4().hex
+        payload = {'posted_by': str(request.user.id), 'manual_punch': True, 'batch': batch_id}
+        if note:
+            payload['note'] = note
+        created_ids = []
+
+        results = []
+        created_count = 0
+        for employee in employees:
+            planned = []
+            if include_check_in:
+                planned.append((AttendanceEvent.CHECK_IN, employee.arrival_time if use_schedule else check_in))
+            if include_check_out:
+                planned.append((AttendanceEvent.CHECK_OUT, employee.departure_time if use_schedule else check_out))
+
+            row = {'employee_id': employee.id, 'name': employee.name, 'created': [], 'skipped': []}
+            for event_type, clock in planned:
+                label = 'check_in' if event_type == AttendanceEvent.CHECK_IN else 'check_out'
+                if clock is None:
+                    row['skipped'].append({'event': label, 'reason': 'no time set'})
+                    continue
+                if event_type in existing.get(employee.id, set()):
+                    row['skipped'].append({'event': label, 'reason': 'already recorded'})
+                    continue
+                event_time = _at(clock)
+                if event_time > now:
+                    row['skipped'].append({'event': label, 'reason': 'time is in the future'})
+                    continue
+                _, event = record_device_event(
+                    employee=employee,
+                    event_type=event_type,
+                    event_time=event_time,
+                    source='manual',
+                    raw_payload=payload,
+                )
+                created_ids.append(event.id)
+                row['created'].append({'event': label, 'time': event_time.isoformat()})
+                created_count += 1
+            results.append(row)
+
+        return Response({
+            'message': f'Recorded {created_count} punch(es) for {len(employees)} employee(s)',
+            'date': str(punch_date),
+            'created_count': created_count,
+            'batch': batch_id if created_ids else None,
+            'event_ids': created_ids,
+            'skipped_count': sum(len(row['skipped']) for row in results),
+            'results': results,
+        })
+
+
+class ManualPunchListAPIView(APIView):
+    """List manually entered attendance events, newest first.
+
+    Query params: start_date / end_date (+ dateFormat 'ad'|'bs'), defaulting
+    to the last 30 days; optional employee_id. Capped at LIMIT rows.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    LIMIT = 500
+
+    def get(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        date_format = request.query_params.get('dateFormat') or request.query_params.get('date_format')
+        end = _parse_date_param(request.query_params.get('end_date'), date_format=date_format) or timezone.localdate()
+        start = _parse_date_param(request.query_params.get('start_date'), date_format=date_format) or (end - timedelta(days=30))
+        if start > end:
+            return Response({'error': 'start_date must be before or equal to end_date'}, status=400)
+
+        events = (
+            AttendanceEvent.objects.filter(
+                source='manual',
+                employee__enterprise=enterprise,
+                event_time__date__range=(start, end),
+            )
+            .select_related('employee', 'employee__department')
+            .order_by('-event_time', '-id')
+        )
+        employee_id = _parse_optional_int(request.query_params.get('employee_id'))
+        if employee_id:
+            events = events.filter(employee_id=employee_id)
+
+        total = events.count()
+        events = list(events[: self.LIMIT])
+
+        from django.contrib.auth import get_user_model
+
+        poster_ids = set()
+        for event in events:
+            raw_id = (event.raw_payload or {}).get('posted_by')
+            if raw_id:
+                try:
+                    poster_ids.add(get_user_model()._meta.pk.to_python(raw_id))
+                except Exception:
+                    continue
+        posters = {
+            str(user.pk): (getattr(user, 'name', '') or getattr(user, 'username', '') or getattr(user, 'email', ''))
+            for user in get_user_model().objects.filter(pk__in=poster_ids)
+        }
+
+        items = []
+        for event in events:
+            payload = event.raw_payload or {}
+            local_time = timezone.localtime(event.event_time)
+            ad, bs = _format_ad_bs(local_time.date())
+            items.append({
+                'id': event.id,
+                'employee': {
+                    'id': event.employee_id,
+                    'name': event.employee.name,
+                    'employee_code': event.employee.employee_code,
+                    'department': event.employee.department.name if event.employee.department else None,
+                },
+                'event_type': event.event_type,
+                'event_label': event.get_event_type_display(),
+                'event_time': event.event_time.isoformat(),
+                'date_ad': ad,
+                'date_bs': bs,
+                'note': payload.get('note') or '',
+                'bulk': bool(payload.get('manual_punch')),
+                'batch': payload.get('batch'),
+                'posted_by': posters.get(str(payload.get('posted_by') or '')),
+            })
+
+        return Response({
+            'start_date': str(start),
+            'end_date': str(end),
+            'count': total,
+            'truncated': total > len(items),
+            'results': items,
+        })
+
+
+class ManualPunchDetailAPIView(APIView):
+    """DELETE a manually entered attendance event (device punches are never deletable here)."""
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def delete(self, request: HttpRequest, event_id: int):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        event = (
+            AttendanceEvent.objects.filter(id=event_id, employee__enterprise=enterprise)
+            .select_related('employee')
+            .first()
+        )
+        if event is None:
+            return Response({'error': 'Event not found'}, status=404)
+        if event.source != 'manual':
+            return Response({'error': 'Only manually entered punches can be deleted'}, status=400)
+
+        summary = delete_attendance_event(event)
+        return Response({
+            'message': 'Punch deleted',
+            'attendance_date': str(summary.attendance_date),
+            'summary': _serialize_summary_min(summary),
+        })
+
+
+class ManualPunchUndoAPIView(APIView):
+    """Undo manual punches in one go: POST {event_ids: [...]} or {batch: '<id>'}.
+
+    Used right after a mistaken entry (the dialog keeps the ids it just
+    created) and to reverse a whole bulk "Mark attendance" batch. Only
+    manual events of the admin's enterprise are touched; each deletion
+    recalculates the day's attendance and auto-posted daily pay.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    MAX_EVENTS = 5000
+
+    def post(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise is mapped to this user'}, status=403)
+
+        events = AttendanceEvent.objects.filter(source='manual', employee__enterprise=enterprise)
+        batch = str(request.data.get('batch') or '').strip()
+        raw_ids = request.data.get('event_ids')
+        if batch:
+            events = events.filter(raw_payload__batch=batch)
+        elif isinstance(raw_ids, list) and raw_ids:
+            ids = {_parse_optional_int(value) for value in raw_ids}
+            if None in ids:
+                return Response({'error': 'event_ids must contain only integer ids'}, status=400)
+            events = events.filter(id__in=ids)
+        else:
+            return Response({'error': 'Provide event_ids or batch'}, status=400)
+
+        events = list(events.select_related('employee')[: self.MAX_EVENTS])
+        for event in events:
+            delete_attendance_event(event)
+        return Response({
+            'message': f'Undid {len(events)} manual punch{"" if len(events) == 1 else "es"}',
+            'deleted_count': len(events),
         })
 
 
@@ -1671,6 +1993,48 @@ class MonthlySummaryDetailedAPIView(APIView):
             response_data['month'] = meta['month']
 
         return Response(response_data)
+
+
+class AttendanceRegisterAPIView(APIView):
+    """Unpaginated per-employee, per-day attendance register for exports.
+
+    Query params: same range params as the monthly summary (start_date /
+    end_date + dateFormat, or year / month), plus optional branch_id,
+    department_id and employee_id filters. Range is capped at MAX_DAYS.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    MAX_DAYS = 62
+
+    def get(self, request: HttpRequest):
+        from .register import build_attendance_register
+
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise found for this user'}, status=403)
+
+        start, end, meta = _resolve_report_range(request)
+        if meta.get('error'):
+            return Response(meta, status=400)
+        if (end - start).days + 1 > self.MAX_DAYS:
+            return Response({'error': f'Range is limited to {self.MAX_DAYS} days'}, status=400)
+
+        employees = Employee.objects.filter(enterprise=enterprise)
+        for param, field, model in (
+            ('branch_id', 'branch_id', Branch),
+            ('department_id', 'department_id', Department),
+            ('employee_id', 'id', Employee),
+        ):
+            raw = request.query_params.get(param)
+            if not raw:
+                continue
+            value = _parse_optional_int(raw)
+            if value is None:
+                return Response({'error': f'Invalid {param}'}, status=400)
+            if not model.objects.filter(id=value, enterprise=enterprise).exists():
+                return Response({'error': f'{param} not found for your enterprise'}, status=404)
+            employees = employees.filter(**{field: value})
+
+        return Response(build_attendance_register(enterprise, start, end, employees))
 
 
 def sse_events_view(request: HttpRequest):

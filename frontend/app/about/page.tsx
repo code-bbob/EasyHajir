@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { InteractiveDemo } from '@/components/about/demo/InteractiveDemo';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,7 +52,7 @@ const features = [
     icon: <Wallet className="h-6 w-6" />,
     title: 'Payroll',
     description:
-      'Simplified payroll processing with both admin oversight and employee self-service views.',
+      'Monthly salaries are worked out from real working days, with absence deductions, paid leave and holiday overtime handled for you.',
     color: 'text-amber-600 dark:text-amber-400',
     bg: 'bg-amber-50 dark:bg-amber-500/10',
   },
@@ -127,74 +127,7 @@ const plans = [  {
   },
 ];
 
-const screenshots = [
-  {
-    src: '/EasyHajir-Dashboard.png',
-    path: '/dashboard',
-    title: 'Live Overview Dashboard',
-    description:
-      'Real-time presence at a glance — who is in, who is absent, and how the whole team is doing, updated instantly.',
-  },
-  {
-    src: '/EasyHajir-Dashboard-2.png',
-    path: '/dashboard',
-    title: 'Workforce Analytics',
-    description:
-      'Key performance metrics and trends across present, absent, and leave counts with a fully customizable view.',
-  },
-  {
-    src: '/EasyHajir-DailyAttendance.png',
-    path: '/attendance',
-    title: 'Daily Attendance',
-    description:
-      'A day-by-day breakdown of check-ins, check-outs, and worked hours for every employee on your team.',
-  },
-  {
-    src: '/EasyHajir-LateArrivals.png',
-    path: '/attendance/reports/late-arrivals',
-    title: 'Late Arrivals Report',
-    description:
-      'Spot punctuality issues at a glance with a detailed late-arrival report for the whole organization.',
-  },
-  {
-    src: '/EasyHajir-EarlyDepartures.png',
-    path: '/attendance/reports/early-departures',
-    title: 'Early Departures Report',
-    description:
-      'Keep track of staff who leave before the end of their shift and address attendance gaps early.',
-  },
-  {
-    src: '/EasyHajir-MonthlySummary.png',
-    path: '/attendance/reports/monthly-summary',
-    title: 'Monthly Summary',
-    description:
-      'A clean, consolidated monthly overview of attendance performance across every department.',
-  },
-  {
-    src: '/EasyHajir-DetailedMonthly.png',
-    path: '/attendance/reports/monthly-summary-detailed',
-    title: 'Detailed Monthly Report',
-    description:
-      'Drill into the full detail of each employee\u2019s monthly attendance with exportable, report-ready data.',
-  },
-  {
-    src: '/EasyHajir-Staff.png',
-    path: '/staff',
-    title: 'Employee Directory',
-    description:
-      'Manage your entire workforce — profiles, departments, and contact details in one organized directory.',
-  },
-  {
-    src: '/EasyHajir-Leave.png',
-    path: '/leave',
-    title: 'Leave Management',
-    description:
-      'Submit, review, and approve leave requests with automatic balance tracking for every team member.',
-  },
-];
-
 export default function AboutPage() {
-  const [activeShot, setActiveShot] = useState(0);
   return (
     <div className="flex-1 w-full">
       {/* Hero */}
@@ -236,8 +169,8 @@ export default function AboutPage() {
       </section>
 
         {/* Screenshots */}
-        <section id="screenshots" className="px-4 sm:px-6 lg:px-10 pt-10 ">
-          <div className="max-w-6xl mx-auto">
+        <section id="screenshots" className="px-4 sm:px-6 lg:px-10 pt-10 pb-20">
+          <div className="max-w-[1320px] mx-auto">
             <div className="text-center mb-6">
               <Badge variant="outline" className="text-ochre border-ochre/30 mb-4">
                 Product Tour
@@ -246,90 +179,15 @@ export default function AboutPage() {
                 See EasyHajir in Action
               </h2>
               <p className="text-muted max-w-2xl mx-auto text-lg">
-                A first look at the clean, real-time dashboards and reports that
-                keep your workforce on track every single day.
+                This is the real EasyHajir interface running on sample data. Add a holiday,
+                approve leave or post the pay run, and watch every screen update.
               </p>
             </div>
 
-            {/* App window mockup */}
-            <div className="bg-[#17130F] border border-ink/60 rounded-3xl shadow-2xl overflow-hidden">
-              {/* Window chrome */}
-              <div className="flex items-center justify-between px-5 py-3 bg-[#221C16] border-b border-white/5">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-3 w-3 rounded-full bg-[#8C3F30]" />
-                  <span className="h-3 w-3 rounded-full bg-ochre" />
-                  <span className="h-3 w-3 rounded-full bg-[#3A6B52]" />
-                </div>
-                <span className="text-xs text-white/50 font-mono hidden sm:block">
-                  app.easyhajir.com{screenshots[activeShot].path}
-                </span>
-                <span className="flex items-center gap-2 text-[11px] text-white/60">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  Live
-                </span>
-              </div>
-
-              <div className="flex flex-col lg:flex-row">
-                {/* Tab rail */}
-                <div className="lg:w-56 shrink-0 lg:border-r border-white/5 bg-[#1B1712] lg:max-h-[640px] lg:overflow-y-auto">
-                  <div className="flex lg:flex-col overflow-x-auto">
-                    {screenshots.map((shot, i) => (
-                      <button
-                        key={shot.src}
-                        onClick={() => setActiveShot(i)}
-                        className={`flex items-center gap-3 px-4 py-3 text-left whitespace-nowrap border-b border-white/5 transition-colors flex-1 lg:flex-none ${
-                          i === activeShot
-                            ? 'bg-ochre/15 text-ochre border-l-2 border-l-ochre'
-                            : 'text-white/60 hover:bg-white/5 hover:text-white border-l-2 border-l-transparent'
-                        }`}
-                      >
-                        <span
-                          className={`h-2 w-2 rounded-full shrink-0 ${
-                            i === activeShot ? 'bg-ochre' : 'bg-white/20'
-                          }`}
-                        />
-                        <span className="text-sm font-medium">{shot.title}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Screenshot panel */}
-                <div className="flex-1 min-w-0 p-4 sm:p-6">
-                  <div className="rounded-xl overflow-hidden bg-black/30 ring-1 ring-white/10">
-                    <img
-                      key={activeShot}
-                      src={screenshots[activeShot].src}
-                      alt={screenshots[activeShot].title}
-                      className="w-full h-auto"
-                    />
-                  </div>
-                  <div className="flex items-start justify-between gap-4 mt-4 px-1">
-                    <div>
-                      <h3 className="font-heading text-xl font-semibold text-white">
-                        {screenshots[activeShot].title}
-                      </h3>
-                      <p className="text-white/60 text-sm mt-1 max-w-xl leading-relaxed">
-                        {screenshots[activeShot].description}
-                      </p>
-                    </div>
-                    {/* Dots */}
-                    <div className="hidden sm:flex items-center gap-1.5 pt-2">
-                      {screenshots.map((_, i) => (
-                        <button
-                          key={i}
-                          onClick={() => setActiveShot(i)}
-                          aria-label={`Go to ${screenshots[i].title}`}
-                          className={`h-2 rounded-full transition-all ${
-                            i === activeShot ? 'w-6 bg-ochre' : 'w-2 bg-white/20 hover:bg-white/40'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <InteractiveDemo />
+            <p className="text-center text-xs text-muted mt-4">
+              Sample data for a fictional company. Everything runs in your browser and nothing is saved.
+            </p>
           </div>
         </section>
         

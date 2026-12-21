@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/hooks/useAuth';
 import { useFilters } from '@/hooks/useFilters';
 import { useDateFormatPreference } from '@/hooks/use-date-format';
 import { adToBS } from '@/lib/date-utils';
-import { buildCsv, downloadCsv } from '@/lib/report-export';
+import { attendanceStatusLabel, buildCsv, downloadCsv } from '@/lib/report-export';
 import { buildDailyAttendancePdf } from '@/lib/pdf-export';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { DateFormatBadge } from '@/components/DateDisplay';
@@ -19,14 +19,16 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AttendanceReportTabs } from '@/components/attendance-report-tabs';
-import { PostAttendanceEventDialog } from '@/components/PostAttendanceEventDialog';
-import { Loader, Plus } from 'lucide-react';
+import { PostAttendanceEventDialog, toADDate } from '@/components/PostAttendanceEventDialog';
+import { ManualPunchLog } from '@/components/ManualPunchLog';
+import { Fingerprint, Loader } from 'lucide-react';
 
 type AttendanceRow = DashboardData['attendance_rows'][number];
 
 type AttendanceRowsResponse = {
   attendance_rows: AttendanceRow[];
   attendance_date: string;
+  day_info?: { is_working_day: boolean; holiday?: string | null };
   count: number;
   pagination?: {
     next?: string | null;
@@ -145,6 +147,9 @@ function AttendanceContent() {
   const seenEventKeysRef = useRef<Set<string>>(new Set());
 
   const [manualPostOpen, setManualPostOpen] = useState(false);
+  // Working-day / holiday info for the viewed date (from the rows endpoint,
+  // which honours the selected date).
+  const [rowsDayInfo, setRowsDayInfo] = useState<{ is_working_day: boolean; holiday?: string | null } | null>(null);
   const [rowsRefreshKey, setRowsRefreshKey] = useState(0);
 
   const [initialized, setInitialized] = useState(false);
@@ -277,6 +282,7 @@ function AttendanceContent() {
         if (cancelled) return;
 
         setAttendanceRows(Array.isArray(response?.attendance_rows) ? response.attendance_rows : []);
+        setRowsDayInfo(response?.day_info ?? null);
         setTotalCount(typeof response?.count === 'number' ? response.count : (response?.attendance_rows?.length || 0));
         if (typeof response?.pagination?.page_size === 'number') {
           setPageSize(response.pagination.page_size);
@@ -469,10 +475,10 @@ function AttendanceContent() {
                   <>
                     <span className="font-semibold">Holiday:</span>
                     <span>{data.day_info.holiday}</span>
-                    <span className="text-xs">— non-working day. Work today is paid as overtime.</span>
+                    <span className="text-xs">— non-working day. Work on this day is paid as overtime.</span>
                   </>
                 ) : (
-                  <span>Weekly off — non-working day. Work today is paid as overtime.</span>
+                  <span>Weekly off — non-working day. Work on this day is paid as overtime.</span>
                 )}
               </div>
             )}
@@ -498,7 +504,12 @@ function AttendanceContent() {
                       ...exportRows.map((row, idx) => [
                         idx + 1,
                         row.employee?.name || 'Unknown',
-                        row.leave ? 'On Leave' : row.present ? 'Present' : 'Absent',
+                        attendanceStatusLabel({
+                          present: row.present,
+                          leave: row.leave,
+                          is_working_day: rowsDayInfo?.is_working_day,
+                          holiday: rowsDayInfo?.holiday,
+                        }),
                         formatTime(row.check_in),
                         formatTime(row.check_out),
                         getBreakSessions(row).map(s => formatTime(s.break_out)).join(', ') || '-',
@@ -691,6 +702,20 @@ function AttendanceContent() {
             </CardContent>
           </Card>
 
+          <ManualPunchLog
+            key={`${attendanceDate}-${currentDateFormat}`}
+            variant="day"
+            initialDate={toADDate(attendanceDate, currentDateFormat)}
+            dateFormat={currentDateFormat}
+            refreshKey={rowsRefreshKey}
+            onChanged={() => {
+              setRowsRefreshKey((key) => key + 1);
+              if (showAll) {
+                handleShowAll();
+              }
+            }}
+          />
+
           {manualPostOpen && (
             <PostAttendanceEventDialog
               isOpen
@@ -701,19 +726,21 @@ function AttendanceContent() {
                   handleShowAll();
                 }
               }}
-              rows={showAll ? allAttendanceRows : attendanceRows}
               attendanceDate={attendanceDate}
               dateFormat={currentDateFormat}
+              branchId={selectedBranchId}
+              departmentId={selectedDepartmentId}
             />
           )}
 
           <button
             onClick={() => setManualPostOpen(true)}
-            title="Post Event"
-            aria-label="Post Event"
-            className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
+            title="Manual punch"
+            aria-label="Manual punch"
+            className="fixed bottom-6 right-6 z-50 flex h-14 items-center justify-center gap-2 rounded-full bg-primary px-5 text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
           >
-            <Plus className="h-7 w-7" />
+            <Fingerprint className="h-5 w-5" />
+            <span className="text-sm font-medium">Manual punch</span>
           </button>
 
         </div>

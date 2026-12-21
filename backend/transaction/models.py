@@ -36,7 +36,7 @@ class EmployeeTransaction(models.Model):
 
     @transaction.atomic
     def delete(self, *args, **kwargs):
-        self.employee.due = (self.employee.due or 0) - self.amount
+        self.employee.due = round((self.employee.due or 0) - self.amount, 2)
         self.employee.save(update_fields=['due'])
         super().delete(*args, **kwargs)
 

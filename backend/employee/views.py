@@ -69,6 +69,7 @@ class PayrollSummaryAPIView(APIView):
             transactions
             .annotate(month=TruncMonth('date'))
             .values('month')
+            .distinct()
             .order_by('-month')
         )
 
@@ -79,15 +80,20 @@ class PayrollSummaryAPIView(APIView):
                 date__year=month_date.year,
                 date__month=month_date.month,
             )
-            earned = month_txns.filter(amount__gt=0).aggregate(t=Sum('amount'))['t'] or 0
-            paid = abs(month_txns.filter(amount__lt=0).aggregate(t=Sum('amount'))['t'] or 0)
+            credited = month_txns.filter(amount__gt=0).aggregate(t=Sum('amount'))['t'] or 0
+            # Absence deductions are posted as negative salary entries: they
+            # reduce what was earned, they are not payments to the employee.
+            deducted = abs(month_txns.filter(amount__lt=0, monthly_salary=True).aggregate(t=Sum('amount'))['t'] or 0)
+            paid = abs(month_txns.filter(amount__lt=0, monthly_salary=False).aggregate(t=Sum('amount'))['t'] or 0)
+            earned = float(credited) - float(deducted)
             count = month_txns.count()
 
             monthly_data.append({
                 'month': month_date.strftime('%Y-%m'),
-                'total_earned': round(float(earned), 2),
+                'total_earned': round(earned, 2),
+                'total_deducted': round(float(deducted), 2),
                 'total_paid': round(float(paid), 2),
-                'net': round(float(earned) - float(paid), 2),
+                'net': round(earned - float(paid), 2),
                 'transaction_count': count,
             })
 

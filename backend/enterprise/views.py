@@ -223,6 +223,10 @@ class EmployeeDetailAPIView(APIView):
         overtime_rate = request.data.get('overtime_rate')
         salary_type = request.data.get('salary_type')
         monthly_salary = request.data.get('monthly_salary')
+        deduction_method = request.data.get('deduction_method')
+        deduction_days_mode = request.data.get('deduction_working_days_mode')
+        deduction_days = request.data.get('deduction_working_days')
+        grace_hours = request.data.get('deduction_grace_hours')
 
         branch = employee.branch
         department = employee.department
@@ -318,6 +322,61 @@ class EmployeeDetailAPIView(APIView):
                     return Response({'error': 'monthly_salary cannot be negative'}, status=HTTP_400_BAD_REQUEST)
                 employee.monthly_salary = parsed_monthly
 
+        if deduction_method is not None:
+            if deduction_method not in {choice for choice, _ in Employee.DEDUCTION_METHOD_CHOICES}:
+                return Response(
+                    {'error': "Invalid deduction_method. Must be 'absent_days' or 'hourly_rate'"},
+                    status=HTTP_400_BAD_REQUEST,
+                )
+            employee.deduction_method = deduction_method
+
+        if deduction_days_mode is not None:
+            if deduction_days_mode not in (Employee.DEDUCTION_DAYS_AUTO, Employee.DEDUCTION_DAYS_MANUAL):
+                return Response(
+                    {'error': "Invalid deduction_working_days_mode. Must be 'auto' or 'manual'"},
+                    status=HTTP_400_BAD_REQUEST,
+                )
+            employee.deduction_working_days_mode = deduction_days_mode
+
+        if deduction_days is not None:
+            if deduction_days in ('', None, False):
+                employee.deduction_working_days = None
+            else:
+                try:
+                    parsed_days = float(deduction_days)
+                except (TypeError, ValueError):
+                    return Response({'error': 'Invalid deduction_working_days. Expected a whole number'}, status=HTTP_400_BAD_REQUEST)
+                if not parsed_days.is_integer() or not 1 <= parsed_days <= 31:
+                    return Response(
+                        {'error': 'deduction_working_days must be a whole number from 1 to 31'},
+                        status=HTTP_400_BAD_REQUEST,
+                    )
+                employee.deduction_working_days = int(parsed_days)
+
+        if grace_hours is not None:
+            if grace_hours is False or (isinstance(grace_hours, str) and not grace_hours.strip()):
+                employee.deduction_grace_hours = None  # default: one day's shift (0 is a real value)
+            else:
+                try:
+                    parsed_grace = float(grace_hours)
+                except (TypeError, ValueError):
+                    return Response({'error': 'Invalid deduction_grace_hours. Expected a number of hours'}, status=HTTP_400_BAD_REQUEST)
+                if parsed_grace != parsed_grace or not 0 <= parsed_grace <= 744:
+                    return Response(
+                        {'error': 'deduction_grace_hours must be between 0 and 744 hours'},
+                        status=HTTP_400_BAD_REQUEST,
+                    )
+                employee.deduction_grace_hours = parsed_grace
+
+        if (
+            employee.deduction_working_days_mode == Employee.DEDUCTION_DAYS_MANUAL
+            and not employee.deduction_working_days
+        ):
+            return Response(
+                {'error': 'Enter the number of working days (1-31) or set working days to auto'},
+                status=HTTP_400_BAD_REQUEST,
+            )
+
         if arrival_time is not None:
             if arrival_time in ('', None, False):
                 return Response({'error': 'arrival_time cannot be empty. Expected HH:MM'}, status=HTTP_400_BAD_REQUEST)
@@ -333,6 +392,15 @@ class EmployeeDetailAPIView(APIView):
                 employee.departure_time = datetime.strptime(departure_time, '%H:%M').time()
             except Exception:
                 return Response({'error': 'Invalid departure_time format. Expected HH:MM'}, status=HTTP_400_BAD_REQUEST)
+
+        if (
+            employee.deduction_method == Employee.DEDUCTION_HOURLY_RATE
+            and employee.departure_time <= employee.arrival_time
+        ):
+            return Response(
+                {'error': 'Hourly rate deduction needs a departure time after the arrival time'},
+                status=HTTP_400_BAD_REQUEST,
+            )
 
         employee.branch = branch
         employee.department = department

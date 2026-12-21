@@ -126,6 +126,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
             'enterprise', 'branch', 'department', 'user', 'arrival_time', 'departure_time', 'created_at',
             'due', 'salary_type', 'hourly_rate', 'overtime_rate',
             'monthly_salary',
+            'deduction_method', 'deduction_working_days_mode', 'deduction_working_days',
+            'deduction_grace_hours',
         ]
         read_only_fields = ['id', 'created_at']
 

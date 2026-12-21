@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 // Recharts for Data Visualization
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as ChartTooltip, Cell } from 'recharts';
 import { Users, UserCheck, UserX, Clock, Plus, Trophy, Medal, Award } from 'lucide-react';
+import { Ticket } from '@/components/ledger';
 
 export default function HomePage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
@@ -1133,71 +1134,5 @@ function LedgerTable({
     </div>
   ) : (
     table
-  );
-}
-
-function Ticket({
-  label,
-  value,
-  valueSuffix,
-  meta,
-  foot,
-  icon,
-  iconBg,
-  iconColor,
-  valueColor = 'text-ink',
-  flag = false,
-  stamp,
-}: {
-  label: string;
-  value: string | number;
-  valueSuffix?: string;
-  meta?: string;
-  foot?: string;
-  icon: React.ReactNode;
-  iconBg: string;
-  iconColor: string;
-  valueColor?: string;
-  flag?: boolean;
-  stamp?: string;
-}) {
-  return (
-    <div>
-      <div
-        className={cn(
-          'relative rounded-t-[10px] border border-line border-b-0 bg-card px-5 pb-4 pt-5',
-          flag && 'border-[#D9BFB2] bg-absent-soft'
-        )}
-      >
-        {stamp && (
-          <span className="absolute right-4 top-3.5 -rotate-[8deg] rounded border-[1.5px] border-absent px-1.5 py-px font-mono text-[0.59375rem] font-semibold uppercase tracking-[0.12em] text-absent">
-            {stamp}
-          </span>
-        )}
-        <div className="flex items-start justify-between">
-          <span className={cn('text-[0.8125rem] font-medium text-muted', flag && 'text-[#6E3123]')}>{label}</span>
-          <span
-            className="flex size-[30px] shrink-0 items-center justify-center rounded-full"
-            style={{ background: iconBg, color: iconColor }}
-          >
-            {icon}
-          </span>
-        </div>
-        <div className={cn('mt-3.5 font-mono text-[2.375rem] font-semibold leading-none tracking-[-1px]', valueColor)}>
-          {value}
-          {valueSuffix && <span className="text-[1.1875rem] font-semibold">{valueSuffix}</span>}
-        </div>
-        {meta && <div className={cn('mt-1.5 text-xs text-muted', flag && 'text-[#6E3123]')}>{meta}</div>}
-      </div>
-      <div className={cn('ticket-perf', flag && 'ticket-perf-flag')} />
-      <div
-        className={cn(
-          'rounded-b-[10px] border border-line border-t-0 bg-card px-5 py-2.5 font-mono text-[0.65625rem] tracking-[0.03em] text-muted',
-          flag && 'border-[#D9BFB2] bg-absent-soft text-[#6E3123]'
-        )}
-      >
-        {foot}
-      </div>
-    </div>
   );
 }

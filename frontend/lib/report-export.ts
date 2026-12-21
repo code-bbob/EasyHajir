@@ -103,3 +103,37 @@ export function getRangeDates(startDate: string, endDate: string, dateFormat: 'a
 
   return dates;
 }
+
+/**
+ * Human status for one employee-day in exports. Holidays and days off are
+ * named as such instead of showing as "Absent"; a missing is_working_day is
+ * treated as a working day.
+ */
+export function attendanceStatusLabel(day: {
+  present?: boolean;
+  leave?: 'full' | 'am' | 'pm' | null;
+  is_working_day?: boolean;
+  holiday?: string | null;
+  attendance_date?: string;
+  attendance_date_ad?: string;
+}): string {
+  const offDay = day.is_working_day === false;
+  const holiday = day.holiday ? `Holiday: ${day.holiday}` : null;
+  if (day.present) {
+    if (holiday) return `Present (${holiday})`;
+    if (offDay) return 'Present (Day off)';
+    if (day.leave === 'am' || day.leave === 'pm') return `Present (Half leave, ${day.leave === 'am' ? 'first half' : 'second half'})`;
+    return 'Present';
+  }
+  if (holiday) return holiday;
+  if (offDay) return 'Day off';
+  if (day.leave === 'full') return 'On Leave';
+  if (day.leave === 'am' || day.leave === 'pm') return `Half leave (${day.leave === 'am' ? 'first half' : 'second half'})`;
+  const adDate = day.attendance_date_ad || day.attendance_date;
+  if (adDate && /^\d{4}-\d{2}-\d{2}$/.test(adDate)) {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (adDate > today) return '-';
+  }
+  return 'Absent';
+}

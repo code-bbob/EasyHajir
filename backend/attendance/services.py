@@ -11,7 +11,7 @@ from device.models import BiometricDevice, EmployeeBiometricMapping
 
 from .models import AttendanceEvent, DailyAttendance
 from .ssm import publish_event
-from transaction.services import maybe_reconcile_transaction
+from transaction.services import maybe_reconcile_transaction, sync_transaction_for_day
 
 
 EVENT_CODE_ALIASES = {
@@ -329,6 +329,9 @@ def rebuild_daily_attendance_summary(employee: Employee, attendance_date) -> Dai
     if events:
         summary.last_event_type = events[-1].event_type
         summary.last_event_time = events[-1].event_time
+    else:
+        summary.last_event_type = None
+        summary.last_event_time = None
     # Ensure BS fields are populated based on the attendance_date
     try:
         from .date_utils import ad_to_bs, format_bs_date
@@ -395,6 +398,26 @@ def record_device_event(
         pass
 
     return summary, event
+
+
+@transaction.atomic
+def delete_attendance_event(event: AttendanceEvent) -> DailyAttendance:
+    """Delete an attendance event and recompute everything derived from it.
+
+    The day's summary is rebuilt from the remaining events, and the
+    auto-posted daily salary transaction is refreshed (or removed if the day
+    no longer has a check-out). Not broadcast over SSE: live clients treat
+    every stream message as a new punch, so callers refetch instead.
+    """
+    employee = event.employee
+    attendance_date = timezone.localdate(event.event_time)
+    event.delete()
+    summary = rebuild_daily_attendance_summary(employee, attendance_date)
+    try:
+        sync_transaction_for_day(employee, attendance_date)
+    except Exception:
+        pass
+    return summary
 
 
 def build_dashboard_rows(attendance_date=None, branch_id=None, department_id=None, enterprise_id=None):

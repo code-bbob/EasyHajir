@@ -12,7 +12,11 @@ from enterprise.permissions import IsAdminRole
 
 from .models import EmployeeTransaction
 from .serializers import EmployeeTransactionSerializer
-from .services import post_monthly_absence_salary_for_enterprise
+from .services import (
+    post_monthly_absence_salary_for_enterprise,
+    preview_monthly_payroll,
+    unpost_monthly_salary_for_enterprise,
+)
 
 
 class DefaultPagination(PageNumberPagination):
@@ -231,11 +235,34 @@ class EmployeeTransactionDetailAPIView(APIView):
         })
 
 
+def _payroll_scope(request, enterprise):
+    """Branch / department filters from a payroll request body.
+
+    Returns (branch_id, department_id, error_response). A filter that is sent
+    but invalid, or not in this enterprise, is an error rather than being
+    ignored (ignoring it would act on the whole enterprise)."""
+    from enterprise.models import Branch, Department
+
+    scope = {}
+    for key, model in (('branch_id', Branch), ('department_id', Department)):
+        raw = request.data.get(key)
+        if raw in (None, ''):
+            scope[key] = None
+            continue
+        value = _parse_optional_int(raw)
+        if value is None or not model.objects.filter(id=value, enterprise=enterprise).exists():
+            return None, None, Response({'error': f'Invalid {key} for your enterprise'}, status=400)
+        scope[key] = value
+    return scope['branch_id'], scope['department_id'], None
+
+
 class MonthlySalaryPostAPIView(APIView):
     """Post monthly absence deductions for an enterprise (or one employee).
 
-    POST body: { year, month, employee_id?, date_format? }
-    Re-runnable: previous deduction for the same employee+month is replaced.
+    POST body: { year, month, employee_id?, date_format?, branch_id?,
+    department_id?, only_unposted? }
+    Re-runnable: previous deduction for the same employee+month is replaced,
+    unless only_unposted is true, which skips anyone already posted.
     """
     permission_classes = [IsAuthenticated, IsAdminRole]
 
@@ -259,8 +286,84 @@ class MonthlySalaryPostAPIView(APIView):
         if employee_id is not None and not Employee.objects.filter(id=employee_id, enterprise=enterprise).exists():
             return Response({'error': 'Employee not found for your enterprise'}, status=404)
 
+        branch_id, department_id, scope_error = _payroll_scope(request, enterprise)
+        if scope_error is not None:
+            return scope_error
+        only_unposted = request.data.get('only_unposted') in (True, 'true', 'True', '1', 1)
+
         summary = post_monthly_absence_salary_for_enterprise(
             enterprise, year, month, date_format=date_format, employee_id=employee_id,
+            branch_id=branch_id, department_id=department_id, only_unposted=only_unposted,
         )
         return Response(summary)
 
+
+
+class MonthlySalaryUnpostAPIView(APIView):
+    """Undo a monthly run: remove that month's posted salary + deduction entries.
+
+    POST body: { year, month, employee_id?, date_format?, branch_id?, department_id? }
+    Each employee's due is restored. Daily (hourly) pay and manual
+    transactions are not touched.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise found for this user'}, status=403)
+
+        year = _parse_optional_int(request.data.get('year'))
+        month = _parse_optional_int(request.data.get('month'))
+        employee_id = _parse_optional_int(request.data.get('employee_id'))
+        date_format = request.data.get('date_format') or request.data.get('dateFormat') or enterprise.date_format_preference or 'ad'
+
+        if year is None or month is None:
+            return Response({'error': 'year and month are required'}, status=400)
+        if month < 1 or month > 12:
+            return Response({'error': 'month must be between 1 and 12'}, status=400)
+        if date_format not in ('ad', 'bs'):
+            return Response({'error': 'date_format must be "ad" or "bs"'}, status=400)
+        if employee_id is not None and not Employee.objects.filter(id=employee_id, enterprise=enterprise).exists():
+            return Response({'error': 'Employee not found for your enterprise'}, status=404)
+
+        branch_id, department_id, scope_error = _payroll_scope(request, enterprise)
+        if scope_error is not None:
+            return scope_error
+
+        return Response(unpost_monthly_salary_for_enterprise(
+            enterprise, year, month, date_format=date_format, employee_id=employee_id,
+            branch_id=branch_id, department_id=department_id,
+        ))
+
+
+class MonthlySalaryPreviewAPIView(APIView):
+    """Dry run of the monthly pay run. Nothing is written.
+
+    GET ?year=&month=&date_format=&branch_id=&department_id=
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request: HttpRequest):
+        enterprise = _resolve_user_enterprise(request.user)
+        if enterprise is None:
+            return Response({'error': 'No enterprise found for this user'}, status=403)
+
+        year = _parse_optional_int(request.query_params.get('year'))
+        month = _parse_optional_int(request.query_params.get('month'))
+        date_format = request.query_params.get('date_format') or enterprise.date_format_preference or 'ad'
+        if year is None or month is None:
+            return Response({'error': 'year and month are required'}, status=400)
+        if month < 1 or month > 12:
+            return Response({'error': 'month must be between 1 and 12'}, status=400)
+        if date_format not in ('ad', 'bs'):
+            return Response({'error': 'date_format must be "ad" or "bs"'}, status=400)
+
+        return Response(preview_monthly_payroll(
+            enterprise,
+            year,
+            month,
+            date_format=date_format,
+            branch_id=_parse_optional_int(request.query_params.get('branch_id')),
+            department_id=_parse_optional_int(request.query_params.get('department_id')),
+        ))

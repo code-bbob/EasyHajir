@@ -9,7 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { buildCsv, downloadCsv, getRangeDates } from '@/lib/report-export';
-import { buildDetailedMonthlySummaryPdf } from '@/lib/pdf-export';
+import {
+  GRID_STYLE,
+  buildAttendanceReportPdf,
+  buildStatisticPdf,
+  buildStatisticXlsx,
+  type GridCode,
+} from '@/lib/register-export';
+import { FileSpreadsheet, FileText, Loader } from 'lucide-react';
 import { AttendanceReportTabs } from '@/components/attendance-report-tabs';
 import { Input } from '@/components/ui/input';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
@@ -104,6 +111,47 @@ function formatDayLabel(dateValue: string, dateFormat: 'ad' | 'bs') {
   };
 }
 
+const rgb = (c: [number, number, number]) => `rgb(${c.join(',')})`;
+
+/**
+ * Grid code for one employee-day (same codes and colours as the Excel/PDF
+ * exports). Uses the day's own working-day/holiday flags, since working days
+ * can differ per department. Future days are blank.
+ */
+interface DetailedDay {
+  attendance_date?: string;
+  attendance_date_ad?: string;
+  present?: boolean;
+  is_working_day?: boolean;
+  holiday?: string | null;
+  leave?: 'full' | 'am' | 'pm' | null;
+  late_seconds?: number;
+  early_seconds?: number;
+}
+
+function dayCode(day: DetailedDay, today: string): GridCode | '' {
+  const adDate: string | undefined = day?.attendance_date_ad || day?.attendance_date;
+  if (adDate && adDate > today) return '';
+  const working = Boolean(day?.is_working_day);
+  if (day?.present && !working) return 'P*';
+  if (day?.holiday || !working) return 'H';
+  if (day?.leave && !day?.present) return day.leave === 'full' ? 'Lv' : '½';
+  if (!day?.present) return 'A';
+  if (Number(day?.late_seconds || 0) > 0) return 'L';
+  if (Number(day?.early_seconds || 0) > 0) return 'E';
+  return 'P';
+}
+
+const PRESENT_CODES = new Set<string>(['P', 'L', 'E', 'P*']);
+
+function countCodes(codes: string[]) {
+  return {
+    present: codes.filter((c) => PRESENT_CODES.has(c)).length,
+    absent: codes.filter((c) => c === 'A').length,
+    late: codes.filter((c) => c === 'L').length,
+  };
+}
+
 export default function MonthlySummaryDetailedPage() {
   const { selectedBranchId, selectedDepartmentId } = useFilters();
   const { dateFormat, loading: datePrefLoading } = useDateFormatPreference();
@@ -121,6 +169,9 @@ export default function MonthlySummaryDetailedPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [pageSize, setPageSize] = useState(30);
   const [showWorkingOnly, setShowWorkingOnly] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const today = formatADDate(new Date());
 
   // Column metadata (holiday / working-day) derived from the backend response.
   const columnMeta = useMemo(() => {
@@ -256,19 +307,8 @@ export default function MonthlySummaryDetailedPage() {
     const csv = buildCsv([
       ['S.N.', 'Employee', 'Code', ...reportDates, 'Present Days', 'Absent Days', 'Late Days', 'Worked Hours'],
       ...(data?.rows || []).map((item: any, index: number) => {
-        const dayValues = (item.days || []).map((day: any) => {
-          if (day?.leave && !day?.present) {
-            return day.leave === 'full' ? 'L' : '½';
-          }
-          if (!day?.present) return 'A';
-          if (Number(day?.late_seconds || 0) > 0) return 'L';
-          if (Number(day?.early_seconds || 0) > 0) return 'E';
-          return 'P';
-        });
-
-        const presentDays = dayValues.filter((v: string) => v !== 'A').length;
-        const absentDays = dayValues.filter((v: string) => v === 'A').length;
-        const lateDays = item.days?.filter((d: any) => Number(d?.late_seconds || 0) > 0).length || 0;
+        const dayValues: string[] = (item.days || []).map((day: any) => dayCode(day, today));
+        const { present: presentDays, absent: absentDays, late: lateDays } = countCodes(dayValues);
         const workedHours = item.days?.reduce((sum: number, d: any) => sum + Number(d?.worked_hours || 0), 0) || 0;
 
         return [
@@ -287,16 +327,37 @@ export default function MonthlySummaryDetailedPage() {
     downloadCsv(`detailed-monthly-summary-${startDate}-to-${endDate}.csv`, csv);
   };
 
-  const handleExportPdf = () => {
-    const rowsToExport = showAll ? allRows : (data?.rows || []);
-    if (!rowsToExport.length) return;
-    buildDetailedMonthlySummaryPdf(
-      rowsToExport,
-      `${startDate} to ${endDate}`,
-      `detailed-monthly-summary-${startDate}-to-${endDate}.pdf`,
-      reportDates,
-      currentDateFormat
-    );
+  /** AD (YYYY-MM-DD) form of a date shown in the current calendar. */
+  const toAD = (value: string) => {
+    if (currentDateFormat !== 'bs') return value;
+    const parsed = parseDateString(value);
+    return parsed ? formatADDate(bsToAD(parsed.year, parsed.month, parsed.day)) : value;
+  };
+
+  // The coloured exports use the unpaginated register endpoint so every
+  // employee in the range is included, not just the current page.
+  const exportFromRegister = async (
+    kind: 'xlsx' | 'pdf' | 'report',
+  ) => {
+    if (!startDate || !endDate) return;
+    setExporting(kind);
+    setExportError(null);
+    try {
+      const register = await apiClient.attendance.getRegister({
+        startDate: toAD(startDate),
+        endDate: toAD(endDate),
+        branchId: selectedBranchId,
+        departmentId: selectedDepartmentId,
+      });
+      const stem = `${startDate}-to-${endDate}`;
+      if (kind === 'xlsx') await buildStatisticXlsx(register, currentDateFormat, `detailed-monthly-${stem}.xlsx`);
+      else if (kind === 'pdf') buildStatisticPdf(register, currentDateFormat, `detailed-monthly-${stem}.pdf`);
+      else buildAttendanceReportPdf(register, currentDateFormat, `attendance-report-${stem}.pdf`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(null);
+    }
   };
 
   return (
@@ -305,7 +366,10 @@ export default function MonthlySummaryDetailedPage() {
       {/* Controls */}
       <div className="mb-6 flex flex-col gap-3 print:hidden">
         <h1 className="text-3xl font-bold">Detailed Monthly Attendance Summary</h1>
-        <p className="text-sm text-muted-foreground">Filter any date range and export the report as CSV or PDF.</p>
+        <p className="text-sm text-muted-foreground">
+          Filter any date range and export it as a colour-coded Excel sheet or PDF, or print each employee&apos;s
+          attendance report.
+        </p>
         <AttendanceReportTabs />
 
         {initializedRange && (
@@ -343,8 +407,33 @@ export default function MonthlySummaryDetailedPage() {
               <Button variant="outline" className="rounded-full px-6" onClick={handleExportCsv} disabled={!data?.rows?.length}>
                 Export CSV
               </Button>
-              <Button variant="outline" className="rounded-full px-6" onClick={handleExportPdf} disabled={!data?.rows?.length}>
+              <Button
+                variant="outline"
+                className="rounded-full px-6"
+                onClick={() => exportFromRegister('xlsx')}
+                disabled={!data?.rows?.length || !!exporting}
+              >
+                {exporting === 'xlsx' ? <Loader className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+                Export Excel
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-full px-6"
+                onClick={() => exportFromRegister('pdf')}
+                disabled={!data?.rows?.length || !!exporting}
+              >
+                {exporting === 'pdf' ? <Loader className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
                 Export PDF
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-full px-6"
+                onClick={() => exportFromRegister('report')}
+                disabled={!data?.rows?.length || !!exporting}
+                title="One page per employee: planned vs actual times, OT, late/early and remarks"
+              >
+                {exporting === 'report' ? <Loader className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                Employee reports (PDF)
               </Button>
               <Button
                 variant={showAll ? 'secondary' : 'outline'}
@@ -390,6 +479,22 @@ export default function MonthlySummaryDetailedPage() {
               </Button>
             </div>
           </CardTitle>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
+            {Object.entries(GRID_STYLE).map(([code, style]) => (
+              <span key={code} className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-flex h-4 min-w-6 items-center justify-center rounded-sm border px-1 text-[10px] font-semibold"
+                  style={{ background: rgb(style.fill), color: rgb(style.text) }}
+                >
+                  {code}
+                </span>
+                {style.label}
+              </span>
+            ))}
+          </div>
+          {exportError && (
+            <div className="mt-2 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-700">{exportError}</div>
+          )}
         </CardHeader>
 
         <CardContent className="p-0">
@@ -447,8 +552,7 @@ export default function MonthlySummaryDetailedPage() {
                       if (day?.attendance_date) dayMap.set(day.attendance_date, day);
                     });
 
-                    const visibleDayValues = visibleDates.map((d) => {
-                      const meta = getDayMeta(d);
+                    const visibleDayValues: string[] = visibleDates.map((d) => {
                       const adKey =
                         currentDateFormat === 'bs'
                           ? (() => {
@@ -458,17 +562,9 @@ export default function MonthlySummaryDetailedPage() {
                             })()
                           : d;
                       const day = dayMap.get(adKey);
-
-                      if (meta?.holiday) return 'H';
-                      if (!meta?.is_working_day) return day?.present ? 'P*' : 'O';
-                      if (day?.leave && !day?.present) return day.leave === 'full' ? 'L' : '½';
-                      if (!day?.present) return 'A';
-                      if (Number(day?.late_seconds || 0) > 0) return 'L';
-                      if (Number(day?.early_seconds || 0) > 0) return 'E';
-                      return 'P';
+                      return day ? dayCode(day, today) : '';
                     });
-
-                    const workingDayCount = visibleDates.length;
+                    const counts = countCodes(visibleDayValues);
 
                     return (
                       <TableRow key={i}>
@@ -476,25 +572,22 @@ export default function MonthlySummaryDetailedPage() {
                         <TableCell>{item.employee?.name}</TableCell>
                         {visibleDayValues.map((v: string, j: number) => {
                           const meta = getDayMeta(visibleDates[j]);
-                          let colorClass = 'text-muted-foreground/60 ';
-                          if (v === 'H') colorClass = 'text-emerald-600 font-semibold ';
-                          else if (v === 'P*') colorClass = 'text-amber-500 ';
-                          else if (v === 'P') colorClass = 'text-emerald-600 ';
-                          else if (v === 'A') colorClass = 'text-rose-600 ';
-                          else if (v === 'L') colorClass = 'text-blue-600 font-semibold ';
-                          else if (v === '½') colorClass = 'text-violet-600 font-semibold ';
-                          else if (v === 'E') colorClass = 'text-amber-500 ';
-
+                          const style = v ? GRID_STYLE[v as GridCode] : null;
                           return (
-                            <TableCell key={j} className={`text-center ${colorClass}`}>
-                              <span title={meta?.holiday ? `${meta.holiday}` : undefined}>{v}</span>
+                            <TableCell
+                              key={j}
+                              className="border-l border-background p-0 text-center text-xs font-semibold"
+                              style={style ? { background: rgb(style.fill), color: rgb(style.text) } : undefined}
+                              title={style ? `${style.label}${meta?.holiday ? `: ${meta.holiday}` : ''}` : undefined}
+                            >
+                              <span className="block min-w-8 px-1 py-2">{v}</span>
                             </TableCell>
                           );
                         })}
 
-                        <TableCell>{visibleDayValues.filter((v) => v !== 'A' && v !== 'O' && v !== 'L' && v !== '½').length}</TableCell>
-                        <TableCell>{visibleDayValues.filter((v) => v === 'A' || v === 'O').length}</TableCell>
-                        <TableCell>{visibleDayValues.filter((v) => v === 'L').length}</TableCell>
+                        <TableCell>{counts.present}</TableCell>
+                        <TableCell>{counts.absent}</TableCell>
+                        <TableCell>{counts.late}</TableCell>
                         <TableCell>
                           {item.days.reduce((s: number, d: any) => s + Number(d.worked_hours || 0), 0).toFixed(2)}
                         </TableCell>

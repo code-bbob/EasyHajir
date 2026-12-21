@@ -15,7 +15,7 @@ import { useDateFormatPreference, getDateFormatPreference } from '@/hooks/use-da
 import { getMonthToDateBounds, adToBS } from '@/lib/date-utils';
 import { AttendanceDateFilter } from '@/components/AttendanceDateFilter';
 import { TransactionFormDialog } from '@/components/TransactionFormDialog';
-import { buildCsv, downloadCsv } from '@/lib/report-export';
+import { buildCsv, downloadCsv, attendanceStatusLabel } from '@/lib/report-export';
 import { buildStaffAttendancePdf } from '@/lib/pdf-export';
 import { cn, formatCurrency } from '@/lib/utils';
 
@@ -53,6 +53,10 @@ interface EmployeeDetail {
   hourly_rate?: number | null;
   overtime_rate?: number | null;
   monthly_salary?: number | null;
+  deduction_method?: 'absent_days' | 'hourly_rate';
+  deduction_working_days_mode?: 'auto' | 'manual';
+  deduction_working_days?: number | null;
+  deduction_grace_hours?: number | null;
   due?: number | null;
   user?: {
     is_superuser?: boolean;
@@ -206,6 +210,10 @@ export default function StaffDetailPage() {
     hourly_rate: '',
     overtime_rate: '',
     monthly_salary: '',
+    deduction_method: 'hourly_rate',
+    deduction_working_days_mode: 'auto',
+    deduction_working_days: '',
+    deduction_grace_hours: '',
     phone: '',
   });
   const [deleting, setDeleting] = useState(false);
@@ -266,6 +274,10 @@ export default function StaffDetailPage() {
       hourly_rate: employee.hourly_rate != null ? String(employee.hourly_rate) : '',
       overtime_rate: employee.overtime_rate != null ? String(employee.overtime_rate) : '',
       monthly_salary: employee.monthly_salary != null ? String(employee.monthly_salary) : '',
+      deduction_method: employee.deduction_method || 'hourly_rate',
+      deduction_working_days_mode: employee.deduction_working_days_mode || 'auto',
+      deduction_working_days: employee.deduction_working_days != null ? String(employee.deduction_working_days) : '',
+      deduction_grace_hours: employee.deduction_grace_hours != null ? String(employee.deduction_grace_hours) : '',
       phone: employee.phone || employee.phone_number || '',
     });
   }, [employee]);
@@ -444,7 +456,7 @@ export default function StaffDetailPage() {
       ['Date', 'Status', 'Check In', 'Check Out', 'Break Out', 'Break In', 'Late By', 'Early By', 'Worked Hours'],
       ...employeeDays.map((day) => [
         formatDateLabel(day, dateFormat),
-        day.present ? 'Present' : 'Absent',
+        attendanceStatusLabel(day),
         formatTimeLabel(day.first_check_in),
         formatTimeLabel(day.last_check_out),
         formatBreakSessionLabel(day, 'break_out'),
@@ -509,6 +521,27 @@ export default function StaffDetailPage() {
   };
 
   const handleSaveEmployee = async () => {
+    const hourlyDeduction = editForm.salary_type !== 'hourly' && editForm.deduction_method === 'hourly_rate';
+    if (hourlyDeduction) {
+      if (editForm.deduction_working_days_mode === 'manual') {
+        const days = Number(editForm.deduction_working_days);
+        if (!Number.isInteger(days) || days < 1 || days > 31) {
+          setSaveError('Working days must be a whole number from 1 to 31');
+          return;
+        }
+      }
+      if (editForm.deduction_grace_hours.trim() !== '') {
+        const grace = Number(editForm.deduction_grace_hours);
+        if (!Number.isFinite(grace) || grace < 0 || grace > 744) {
+          setSaveError('Grace hours must be a number from 0 to 744 (leave empty for one day)');
+          return;
+        }
+      }
+      if (editForm.arrival_time && editForm.departure_time && editForm.departure_time <= editForm.arrival_time) {
+        setSaveError('Hourly rate deduction needs a departure time after the arrival time');
+        return;
+      }
+    }
     setSaving(true);
     setSaveError(null);
 
@@ -524,6 +557,10 @@ export default function StaffDetailPage() {
         hourly_rate: editForm.hourly_rate,
         overtime_rate: editForm.overtime_rate,
         monthly_salary: editForm.monthly_salary,
+        deduction_method: editForm.deduction_method,
+        deduction_working_days_mode: editForm.deduction_working_days_mode,
+        deduction_working_days: editForm.deduction_working_days_mode === 'manual' ? editForm.deduction_working_days : '',
+        deduction_grace_hours: editForm.deduction_grace_hours.trim(),
         phone: editForm.phone,
       });
 
@@ -734,11 +771,17 @@ export default function StaffDetailPage() {
           meta={
             employee.salary_type === 'hourly'
               ? 'Hourly rate'
-              : employee.salary_type === 'fixed_monthly'
-                ? 'Fixed monthly'
-                : employee.salary_type === 'daily_by_presence'
-                  ? 'Daily by presence'
-                  : 'Fixed monthly'
+              : `${employee.salary_type === 'daily_by_presence' ? 'Daily by presence' : 'Fixed monthly'} · ${
+                  employee.deduction_method === 'hourly_rate'
+                    ? `hourly-rate deduction, ${
+                        employee.deduction_working_days_mode === 'manual' && employee.deduction_working_days
+                          ? `${employee.deduction_working_days} working days`
+                          : 'auto working days'
+                      }, ${
+                        employee.deduction_grace_hours != null ? `${employee.deduction_grace_hours}h` : 'one day'
+                      } grace`
+                    : 'per absent day deduction'
+                }`
           }
           foot="Compensation"
           icon={<Banknote className="size-4" />}
@@ -894,6 +937,85 @@ export default function StaffDetailPage() {
                   className="border-[#A89872]"
                 />
               </div>
+            )}
+            {editForm.salary_type !== 'hourly' && (
+              <>
+                <div className="space-y-2">
+                  <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Deduction</label>
+                  <select
+                    className="h-10 w-full rounded-lg border border-[#A89872] bg-surface px-3 text-sm text-ink focus:border-ochre focus:outline-none"
+                    value={editForm.deduction_method}
+                    onChange={(event) => setEditForm((current) => ({ ...current, deduction_method: event.target.value }))}
+                  >
+                    <option value="hourly_rate">Hourly rate deduction (default)</option>
+                    <option value="absent_days">Per absent day only</option>
+                  </select>
+                </div>
+                {editForm.deduction_method === 'hourly_rate' && (
+                  <div className="space-y-2">
+                    <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Working days</label>
+                    <div className="flex gap-2">
+                      <select
+                        className="h-10 rounded-lg border border-[#A89872] bg-surface px-3 text-sm text-ink focus:border-ochre focus:outline-none"
+                        value={editForm.deduction_working_days_mode}
+                        onChange={(event) => setEditForm((current) => ({ ...current, deduction_working_days_mode: event.target.value }))}
+                      >
+                        <option value="auto">Auto calculate</option>
+                        <option value="manual">Entered value</option>
+                      </select>
+                      {editForm.deduction_working_days_mode === 'manual' && (
+                        <Input
+                          type="number"
+                          min="1"
+                          max="31"
+                          step="1"
+                          placeholder="e.g. 31"
+                          value={editForm.deduction_working_days}
+                          onChange={(event) => setEditForm((current) => ({ ...current, deduction_working_days: event.target.value }))}
+                          className="w-28 border-[#A89872]"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+                {editForm.deduction_method === 'hourly_rate' && (
+                  <div className="space-y-2">
+                    <label className="font-mono text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted">Grace hours / month</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="744"
+                      step="0.25"
+                      placeholder={(() => {
+                        const [ah, am] = (editForm.arrival_time || '09:00').split(':').map(Number);
+                        const [dh, dm] = (editForm.departure_time || '18:00').split(':').map(Number);
+                        const h = (dh * 60 + dm - (ah * 60 + am)) / 60;
+                        return h > 0 ? `Default: one day (${h}h)` : 'Default: one day';
+                      })()}
+                      value={editForm.deduction_grace_hours}
+                      onChange={(event) => setEditForm((current) => ({ ...current, deduction_grace_hours: event.target.value }))}
+                      className="border-[#A89872]"
+                    />
+                  </div>
+                )}
+                {editForm.deduction_method === 'hourly_rate' && (
+                  <p className="md:col-span-2 text-xs text-muted">
+                    {(() => {
+                      const salary = Number(editForm.monthly_salary) || 0;
+                      const [ah, am] = (editForm.arrival_time || '09:00').split(':').map(Number);
+                      const [dh, dm] = (editForm.departure_time || '18:00').split(':').map(Number);
+                      const shiftHours = (dh * 60 + dm - (ah * 60 + am)) / 60;
+                      const manualDays = editForm.deduction_working_days_mode === 'manual' ? Number(editForm.deduction_working_days) : 0;
+                      const basisText = manualDays > 0 ? String(manualDays) : 'the month\'s working days';
+                      const example =
+                        salary > 0 && manualDays > 0 && shiftHours > 0
+                          ? ` With ${formatCurrency(salary)} ÷ ${manualDays} days = ${formatCurrency(salary / manualDays)} per absent day, and ÷ ${shiftHours}h shift = ${formatCurrency(salary / manualDays / shiftHours)} per hour short.`
+                          : '';
+                      return `Each absent working day deducts salary ÷ ${basisText}. Time short of the ${shiftHours > 0 ? `${shiftHours}h ` : ''}arrival–departure shift (check-in to check-out; arriving late can be made up by staying late that day) is added up over the month; extra hours on other days don't offset it. If the month's total is within the grace hours (${editForm.deduction_grace_hours.trim() !== '' ? `${editForm.deduction_grace_hours}h` : `default one day${shiftHours > 0 ? `, ${shiftHours}h` : ''}`}) nothing is deducted; otherwise only the hours beyond the grace are deducted at salary ÷ ${basisText} ÷ shift hours. Grace doesn't cover absent days. Weekends, holidays and paid leave aren't deducted.${example}`;
+                    })()}
+                  </p>
+                )}
+              </>
             )}
           </div>
           <div className="mt-4 hidden">

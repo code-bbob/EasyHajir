@@ -15,6 +15,11 @@ from .views import (
     EarlyDeparturesAPIView,
     TopContributorsAPIView,
     ManualAttendanceEventAPIView,
+    ManualPunchAPIView,
+    ManualPunchListAPIView,
+    ManualPunchDetailAPIView,
+    ManualPunchUndoAPIView,
+    AttendanceRegisterAPIView,
     EmployeeDashboardAPIView,
 )
 from .auth_views import LoginAPIView, LogoutAPIView, CurrentUserAPIView
@@ -55,6 +60,11 @@ urlpatterns = [
     
     path('api/events/stream/', sse_events_view, name='events_stream'),
     path('api/attendance/manual-event/', ManualAttendanceEventAPIView.as_view(), name='manual_event'),
+    path('api/attendance/manual-punch/', ManualPunchAPIView.as_view(), name='manual_punch'),
+    path('api/attendance/manual-punches/', ManualPunchListAPIView.as_view(), name='manual_punch_list'),
+    path('api/attendance/manual-punches/undo/', ManualPunchUndoAPIView.as_view(), name='manual_punch_undo'),
+    path('api/attendance/manual-punches/<int:event_id>/', ManualPunchDetailAPIView.as_view(), name='manual_punch_detail'),
+    path('api/reports/attendance-register/', AttendanceRegisterAPIView.as_view(), name='attendance_register'),
     path('api/employee-dashboard/', EmployeeDashboardAPIView.as_view(), name='employee_dashboard'),
     path('', include('device.iclock_urls')),
 ]
