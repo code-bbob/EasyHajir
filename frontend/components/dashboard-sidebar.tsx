@@ -4,7 +4,7 @@ import { ChevronRight, ChevronDown, PanelLeftIcon, ListChecks, MapPinned, Users,
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ORG_DATA_CHANGED_EVENT } from "@/lib/api-client";
 import { useAuth } from "@/lib/hooks/useAuth";
 import {
   Sidebar,
@@ -202,6 +202,16 @@ export function DashboardSidebar({
     // fetch employees whenever selection changes
     fetchEmployees(localSelectedBranchId, localSelectedDepartmentId);
   }, [localSelectedBranchId, localSelectedDepartmentId, fetchEmployees]);
+
+  // Reload when staff or departments are added, edited or deleted anywhere in the app.
+  useEffect(() => {
+    const reload = () => {
+      fetchHierarchy();
+      fetchEmployees(localSelectedBranchId, localSelectedDepartmentId);
+    };
+    window.addEventListener(ORG_DATA_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(ORG_DATA_CHANGED_EVENT, reload);
+  }, [fetchHierarchy, fetchEmployees, localSelectedBranchId, localSelectedDepartmentId]);
 
   // Show up to 30 employees by default
   const displayedEmployees = localEmployees.slice(0, 30);

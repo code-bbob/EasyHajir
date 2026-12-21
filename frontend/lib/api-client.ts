@@ -491,6 +491,20 @@ export interface EnterpriseHierarchyItem {
   }>;
 }
 
+/**
+ * Fired on window after staff or departments are created, edited or deleted,
+ * so long-lived UI (the sidebar) can reload without a page refresh.
+ */
+export const ORG_DATA_CHANGED_EVENT = 'easyhajir:org-data-changed';
+
+/** Pass a successful result through and tell listeners the org data changed. */
+const notifyOrgChanged = <T,>(result: T): T => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(ORG_DATA_CHANGED_EVENT));
+  }
+  return result;
+};
+
 class ApiClient {
   private baseUrl = API_BASE;
 
@@ -863,16 +877,16 @@ class ApiClient {
       this.request<any>('/enterprise/api/departments/', {
         method: 'POST',
         body: JSON.stringify(data),
-      }),
+      }).then(notifyOrgChanged),
     updateDepartment: (departmentId: number, data: Record<string, any>) =>
       this.request<any>(`/enterprise/api/departments/${departmentId}/`, {
         method: 'PUT',
         body: JSON.stringify(data),
-      }),
+      }).then(notifyOrgChanged),
     deleteDepartment: (departmentId: number) =>
       this.request<any>(`/enterprise/api/departments/${departmentId}/`, {
         method: 'DELETE',
-      }),
+      }).then(notifyOrgChanged),
 
     holidays: {
       list: () =>
@@ -954,7 +968,7 @@ class ApiClient {
       this.request<any>('/enterprise/api/employees/create/', {
         method: 'POST',
         body: data,
-      }),
+      }).then(notifyOrgChanged),
 
     detail: (employeeId: number) =>
       this.request<any>(`/enterprise/api/employees/${employeeId}/`),
@@ -963,12 +977,12 @@ class ApiClient {
       this.request<any>(`/enterprise/api/employees/${employeeId}/`, {
         method: 'PUT',
         body: JSON.stringify(data),
-      }),
+      }).then(notifyOrgChanged),
 
     delete: (employeeId: number) =>
       this.request<any>(`/enterprise/api/employees/${employeeId}/`, {
         method: 'DELETE',
-      }),
+      }).then(notifyOrgChanged),
 
     linkUser: (employeeId: number, userId: number) =>
       this.request<any>('/enterprise/api/employees/link-user/', {
