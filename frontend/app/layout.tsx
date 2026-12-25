@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Fraunces, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { Suspense } from "react";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -7,22 +7,31 @@ import { FilterProvider } from "@/hooks/useFilters";
 import { RightSidebarProvider } from "@/hooks/useRightSidebar";
 import { AppShell } from '@/components/AppShell'
 
-const plexSans = IBM_Plex_Sans({
+// Fonts are bundled rather than fetched with next/font/google: Google sometimes
+// returns URLs that Turbopack cannot parse, which fails the build.
+const plexSans = localFont({
   variable: "--font-plex-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  src: [
+    { path: "./fonts/ibm-plex-sans-400-600-normal.woff2", weight: "400 600", style: "normal" },
+  ],
 });
 
-const plexMono = IBM_Plex_Mono({
+const plexMono = localFont({
   variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  src: [
+    { path: "./fonts/ibm-plex-mono-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-600-normal.woff2", weight: "600", style: "normal" },
+  ],
 });
 
-const fraunces = Fraunces({
+const fraunces = localFont({
   variable: "--font-fraunces",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/fraunces-100-900-normal.woff2", weight: "100 900", style: "normal" },
+    { path: "./fonts/fraunces-100-900-italic.woff2", weight: "100 900", style: "italic" },
+  ],
+  adjustFontFallback: "Times New Roman",
 });
 
 export const metadata: Metadata = {

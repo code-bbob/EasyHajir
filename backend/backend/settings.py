@@ -176,7 +176,9 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:3000',
     'http://192.168.1.155:3000',  # Add your local network IP if needed
     'https://www.ezi-hajir.vercel.app',
-    'https://www.ezihajir.com'
+    'https://www.ezihajir.com',
+    'https://easyhajir.com',
+    'https://www.easyhajir.com',
 ]
 
 CORS_ALLOW_CREDENTIALS = True
